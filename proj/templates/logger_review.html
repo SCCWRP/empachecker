@@ -28,8 +28,8 @@
   .test-toggle input { width:16px; height:16px; flex:none; padding:0; accent-color:var(--blue); }
   .test-swatch { flex:none; width:10px; height:10px; border-radius:50%; }
   .threshold-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
-  .submission-loading { position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg); color:var(--ink); }
-  #review-page[aria-busy="true"] { visibility:hidden; }
+  .plot-loading { position:absolute; inset:0; z-index:6; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:rgba(255,255,255,.72); color:var(--ink); font-size:1rem; }
+  .plot-card[aria-busy="true"] .plot-empty { display:none; }
   .loading-spinner { width:44px; height:44px; flex:none; border:3px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:loading-spin .8s linear infinite; }
   @keyframes loading-spin { to { transform:rotate(360deg); } }
   @media (prefers-reduced-motion:reduce) { .loading-spinner { animation:none; } }
@@ -173,8 +173,7 @@
 </style>
 </head>
 <body>
-<div id="submission-loading" class="submission-loading" role="status" aria-live="polite"><span class="loading-spinner" aria-hidden="true"></span><span>Loading submissions.</span></div>
-<main id="review-page" inert aria-busy="true">
+<main id="review-page">
 
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
@@ -199,7 +198,7 @@
       </div>
       <div class="row2">
         <div class="selector-label"><span id="status-filter-dd-label">Status</span><div id="status-filter" class="dd"></div></div>
-        <div class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd" aria-busy="true"></div></div>
+        <div class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
       </div>
       <div class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
@@ -212,7 +211,7 @@
         <button id="instructions-toggle" type="button" aria-expanded="false" aria-controls="instructions">Instructions</button>
       </div>
     </aside>
-    <section class="card plot-card" aria-label="Logger measurements">
+    <section id="plot-card" class="card plot-card" aria-label="Logger measurements">
       <div class="actions">
         <button class="drawer-button" id="controls-toggle" type="button" aria-expanded="false" aria-controls="controls">Controls</button>
         <button class="drawer-button" id="review-toggle" type="button" aria-expanded="false" aria-controls="review">Review</button>
@@ -229,6 +228,7 @@
       <div class="plot-area">
         <div id="plot"></div>
         <div id="plot-popup" class="snackbar" role="status" hidden></div>
+        <div id="plot-loading" class="plot-loading" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span id="plot-loading-text"></span></div>
       </div>
       <p id="plot-empty" class="message plot-empty" role="status" hidden>Choose a submission to see the plot.</p>
     </section>
@@ -529,6 +529,7 @@ function allStamps() {
   return [...new Set(Object.values(currentSubmission().series).flatMap(series=>series.timestamps))].sort();
 }
 function handlePlotDoubleClick() {
+  if (loading) return;
   enqueue(()=>{
     const update={};
     for(const [axis,range] of Object.entries(plotDefaults))if(range)update[axis+'.range']=range.slice();
@@ -536,6 +537,7 @@ function handlePlotDoubleClick() {
   });
 }
 function handlePlotSelected(event) {
+  if (loading) return;
   selectionRev++;
   const kind=activeKind(),range=event&&event.range&&event.range.x;
   if (kind&&Array.isArray(range)&&range.length===2) {
@@ -701,7 +703,7 @@ function makeDropdown(host) {
   trigger.setAttribute('aria-controls',host.id+'-list'); trigger.setAttribute('aria-labelledby',labelId+' '+trigger.id);
   panel.id=host.id+'-list'; panel.className='dd-panel'; panel.setAttribute('role','listbox'); panel.setAttribute('aria-labelledby',labelId); panel.hidden=true;
   host.appendChild(trigger); host.appendChild(panel);
-  let options=[], selected=-1, active=-1, optionEls=[], disabled=false, isOpen=false;
+  let options=[], selected=-1, active=-1, optionEls=[], disabled=true, isOpen=false;
   const paint=()=>{
     trigger.textContent=selected>=0?options[selected].text:'';
     optionEls.forEach((el,i)=>{ el.setAttribute('aria-selected',String(i===selected)); el.classList.toggle('active',i===active); });
@@ -855,9 +857,10 @@ function showSubmission() {
 let loadToken=0;
 async function selectSubmission() {
   const id=$('submission').value, token=++loadToken;
-  if (!id) { showSubmission(); return; }
-  if (!D.submissions[id]) {
-    message('app-message','Loading submission '+id+'.');
+  if (!id) { setLoading(false); showSubmission(); return; }
+  if (D.submissions[id]) setLoading(false);
+  else {
+    setLoading(true,'Loading submission '+id);
     try {
       const data=await api('GET','/submissions/'+id);
       if (token!==loadToken) return;
@@ -867,19 +870,41 @@ async function selectSubmission() {
       setStatusLabel(id,data.review.exists?data.review.status:'not_reviewed');
     } catch (err) {
       if (token!==loadToken) return;
+      setLoading(false);
       showSubmission();
       message('app-message',err.message,true);
       return;
     }
+    setLoading(false);
   }
   showSubmission();
 }
-function setSubmissionListLoading(loading) {
-  $('submission-loading').hidden=!loading;
-  $('review-page').inert=loading;
-  $('review-page').setAttribute('aria-busy',String(loading));
-  $('submission').setAttribute('aria-busy',String(loading));
-  if (loading) for (const id of ['site','year','status-filter','submission']) $(id).disabled=true;
+// One loader for the plot and one switch for every control except Sign out, Instructions and the drawer buttons.
+// The state of each control is recorded when loading starts and put back exactly when it ends.
+let loading=false;
+const loadingPrev=new Map();
+const LOADING_IDS=['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-period','period-confirm','period-undo','notes','finalize-parameter','finalize'];
+const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list'];
+function collectControls(node,out) {
+  for (const child of node.children||[]) {
+    if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(child.tagName)) out.push(child); else collectControls(child,out);
+  }
+  return out;
+}
+function setLoading(on,label) {
+  if (on) {
+    const controls=LOADING_IDS.map($);
+    for (const id of LOADING_BOXES) collectControls($(id),controls);
+    // a control a render re-enabled while loading keeps that state as the one to restore
+    for (const el of controls) { if (!loadingPrev.has(el)||!el.disabled) loadingPrev.set(el,!!el.disabled); el.disabled=true; }
+    $('plot-loading-text').textContent=label;
+  } else {
+    for (const [el,was] of loadingPrev) el.disabled=was;
+    loadingPrev.clear();
+  }
+  loading=on;
+  $('plot-loading').hidden=!on;
+  $('plot-card').setAttribute('aria-busy',String(on));
 }
 const siteKey = s => s.siteId||'none';
 const statusOf = s => submissionStatus[s.submissionId]||s.status;
@@ -919,7 +944,8 @@ function afterChoice(render) {
 }
 async function loadSubmissionList() {
   const items=[];
-  setSubmissionListLoading(true);
+  let last=loadToken;   // a later submission load owns the loader, this one then leaves it alone
+  setLoading(true,'Loading submissions');
   try {
     for (let offset=0;;offset+=1000) {
       const data=await api('GET','/submissions?limit=1000&offset='+offset);
@@ -932,11 +958,13 @@ async function loadSubmissionList() {
     populate($('status-filter'),[['','All'],...Object.entries(STATUS_LABELS)]);
     $('status-filter').disabled=false;
     renderSites();
+    setLoading(true,'Loading submissions');
+    last=loadToken+1;
     await selectSubmission();
   } catch (err) {
     message('app-message',err.message,true);
     return;
-  } finally { setSubmissionListLoading(false); }
+  } finally { if (loadToken===last) setLoading(false); }
 }
 function buildEditor(id) {
   const series=seriesById(id);

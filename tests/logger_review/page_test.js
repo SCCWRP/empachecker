@@ -56,44 +56,141 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const pendingRoutes=makeRoutes({});
   const loadingApp=boot((method,url,body)=>url.includes('/submissions?')?pendingList:pendingRoutes(method,url,body));
   assert.equal(loadingApp.ids.submission.disabled,true);
-  assert.equal(loadingApp.ids['review-page'].inert,true);
-  assert.equal(loadingApp.ids['review-page'].attrs['aria-busy'],'true');
-  assert.equal(loadingApp.ids['submission-loading'].hidden,false);
-  assert.equal(loadingApp.ids.submission.attrs['aria-busy'],'true');
+  assert.equal(loadingApp.ids['plot-loading'].hidden,false);
+  assert.equal(loadingApp.ids['plot-loading-text'].textContent,'Loading submissions');
+  assert.equal(loadingApp.ids['plot-card'].attrs['aria-busy'],'true');
   assert.equal(loadingApp.ids.submission.options.length,0);
   finishList(pendingRoutes('GET','/logger-review/api/submissions?limit=1000&offset=0'));
   await sleep(50);
   assert.equal(loadingApp.ids.submission.options.length,3);   // 3 submissions of the autoselected site and year
   assert.equal(loadingApp.ids.submission.disabled,false);
-  assert.equal(loadingApp.ids['review-page'].inert,false);
-  assert.equal(loadingApp.ids['review-page'].attrs['aria-busy'],'false');
-  assert.equal(loadingApp.ids['submission-loading'].hidden,true);
-  assert.equal(loadingApp.ids.submission.attrs['aria-busy'],'false');
+  assert.equal(loadingApp.ids['plot-loading'].hidden,true);
+  assert.equal(loadingApp.ids['plot-card'].attrs['aria-busy'],'false');
   let finishDetail;
   const detailPending=new Promise(resolve=>{finishDetail=resolve;});
   const loadingDetail=boot((method,url,body)=>/submissions\/\d+$/.test(url)?detailPending:pendingRoutes(method,url,body));
   await sleep(20);
   assert.equal(loadingDetail.ids.submission.value,'1770678690');
   assert.equal(loadingDetail.ids.submission.options.length,3);
-  assert.equal(loadingDetail.ids['app-message'].textContent,'Loading submission 1770678690.');
+  assert.equal(loadingDetail.ids['plot-loading'].hidden,false);
+  assert.equal(loadingDetail.ids['plot-loading-text'].textContent,'Loading submission 1770678690');
+  assert.equal(loadingDetail.ids['app-message'].textContent,'');
   finishDetail(pendingRoutes('GET','/logger-review/api/submissions/1770678690'));
   await sleep(50);
   assert.equal(loadingDetail.ids['app-message'].textContent,'');
-  assert.equal(loadingDetail.ids['review-page'].inert,false);
+  assert.equal(loadingDetail.ids['plot-loading'].hidden,true);
   const failedList=boot(()=>({status:503,json:{error:{message:'Submissions could not be loaded.'}}}));
   await sleep(20);
-  assert.equal(failedList.ids['submission-loading'].hidden,true);
+  assert.equal(failedList.ids['plot-loading'].hidden,true);
   assert.equal(failedList.ids.submission.disabled,true);
-  assert.equal(failedList.ids['review-page'].inert,false);
   assert.equal(failedList.ids['app-message'].textContent,'Submissions could not be loaded.');
   assert.equal(failedList.calls.length,1);
   const emptyList=boot(()=>({status:200,json:{items:[],total:0}}));
   await sleep(20);
-  assert.equal(emptyList.ids['submission-loading'].hidden,true);
+  assert.equal(emptyList.ids['plot-loading'].hidden,true);
   assert.equal(emptyList.ids.submission.disabled,true);
-  assert.equal(emptyList.ids['review-page'].inert,false);
   assert.equal(emptyList.ids['app-message'].textContent,'No submissions available.');
   ok('submission list loading, success, empty and error states');
+
+  // The plot loader disables every control except Sign out and Instructions, then restores each one exactly.
+  {
+    const STATIC = ['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-period','period-confirm','period-undo','notes','finalize-parameter','finalize'];
+    const st = { statuses: {}, labels: {} };
+    const hold = {};
+    const routes = makeRoutes(st);
+    const gated = (method, url, body) => /submissions\/\d+$/.test(url) && hold.gate ? hold.gate.then(() => routes(method, url, body)) : routes(method, url, body);
+    const a = await bootOpen(gated);
+    const dyn = () => { const out = []; for (const id of ['test-toggles','threshold-panel','parameter-options','period-list','keep-list']) a.get("collectControls($('" + id + "'),[])").forEach(c => out.push(c)); return out; };
+    assert(dyn().length > 6, 'dynamic controls exist (tests, thresholds, plot parameters)');
+    assert.equal(a.ids['plot-loading'].hidden, true);
+    // a control that was already disabled stays disabled afterwards, and the others are enabled again
+    a.ids['remove-open'].disabled = false; a.ids['period-confirm'].disabled = true; a.ids.notes.disabled = false;
+    const reviewParam = a.get('reviewedKey()');
+    const dynBefore = dyn().map(c => [c, c.disabled]);
+    dynBefore[0][0].disabled = true; dynBefore[0][1] = true;
+    const staticBefore = STATIC.map(id => [id, a.ids[id].disabled]);
+    // switching submission shows the loader with the new id and disables everything
+    let release; hold.gate = new Promise(r => { release = r; });
+    a.ids.submission.value = '1770672364';
+    const pending = a.ids.submission.onchange();
+    await sleep(10);
+    assert.equal(a.ids['plot-loading'].hidden, false);
+    assert.equal(a.ids['plot-loading-text'].textContent, 'Loading submission 1770672364');
+    assert.equal(a.ids['plot-card'].attrs['aria-busy'], 'true');
+    for (const id of STATIC) assert.equal(a.ids[id].disabled, true, id + ' disabled while loading');
+    for (const [c] of dynBefore) assert.equal(c.disabled, true, 'dynamic control disabled while loading');
+    assert.equal(a.ids['sign-out'].disabled, false);
+    assert.equal(a.ids['instructions-toggle'].disabled, false);
+    assert.equal(a.ids['app-message'].textContent, '');
+    // plot clicks and drags are ignored
+    const before = a.get('selectionRev');
+    a.get('handlePlotSelected({range:{x:[1,2]}})'); a.get('handlePlotDoubleClick()');
+    assert.equal(a.get('selectionRev'), before);
+    release(); await pending; await sleep(10);
+    assert.equal(a.ids['plot-loading'].hidden, true);
+    assert.equal(a.ids['plot-card'].attrs['aria-busy'], 'false');
+    assert.equal(a.get('loadedSubmission'), '1770672364');
+    hold.gate = null;
+    // controls whose state the page recomputes (dropdowns, finalize) are right for the new submission
+    assert.equal(a.ids.submission.disabled, false);
+    assert.equal(a.ids.finalize.disabled, a.get("unreviewed('1770672364').length>0||isMultiSensor('1770672364')"));
+    assert.equal(a.ids.notes.disabled, false);
+
+    // restore is exact for a control that was not rebuilt: load again with the same submission data cached, disable one, run a gated reload through setLoading
+    a.ids['remove-open'].disabled = true; a.ids.parameter.disabled = false; a.ids.finalize.disabled = true;
+    const snap = STATIC.map(id => [id, a.ids[id].disabled]), snapDyn = dyn().map(c => [c, c.disabled]);
+    a.get("setLoading(true,'Loading submission 1')");
+    for (const id of STATIC) assert.equal(a.ids[id].disabled, true);
+    assert.equal(a.ids['plot-loading-text'].textContent, 'Loading submission 1');
+    a.get('setLoading(false)');
+    for (const [id, was] of snap) assert.equal(a.ids[id].disabled, was, id + ' restored');
+    for (const [c, was] of snapDyn) assert.equal(c.disabled, was, 'dynamic control restored');
+    assert.equal(a.ids['plot-loading'].hidden, true);
+    assert(staticBefore.length && reviewParam);
+    ok('loader shows, disables every control, ignores plot input and restores exact states');
+
+    // initial load: everything disabled and the loader reads Loading submissions
+    let finish; const pend = new Promise(r => { finish = r; });
+    const initial = boot((m, u, b) => u.includes('/submissions?') ? pend : routes(m, u, b));
+    for (const id of STATIC) assert.equal(initial.ids[id].disabled, true, id + ' disabled during list load');
+    assert.equal(initial.ids['sign-out'].disabled, false);
+    finish(routes('GET', '/logger-review/api/submissions?limit=1000&offset=0'));
+    await sleep(50);
+    assert.equal(initial.ids['plot-loading'].hidden, true);
+    assert.equal(initial.ids.site.disabled, false);
+    assert.equal(initial.ids['status-filter'].disabled, false);
+    assert.equal(initial.ids.submission.disabled, false);
+    assert.equal(initial.ids.notes.disabled, false);
+
+    // an error clears the loader, restores controls and shows the error message
+    st.getError = 500;
+    const failing = await bootOpen(routes, '1770678690').catch(e => e);
+    assert.equal(failing.ids['plot-loading'].hidden, true);
+    assert.equal(failing.ids['app-message'].textContent, 'Submission is too large.');
+    assert.equal(failing.ids.site.disabled, false);
+    assert.equal(failing.ids.submission.disabled, false);
+    st.getError = 0;
+    ok('initial load disables controls, error clears the loader and shows the message');
+
+    // overlapping loads: the loader stays up until the latest one finishes
+    const gates = {};
+    const overlap = boot((m, u, b) => { const x = u.match(/submissions\/(\d+)$/); if (x && m === 'GET') return new Promise(r => { gates[x[1]] = () => r(routes(m, u, b)); }); return routes(m, u, b); });
+    await sleep(20);
+    assert.equal(overlap.ids['plot-loading-text'].textContent, 'Loading submission 1770678690');
+    overlap.ids.submission.value = '1770672364';
+    const second = overlap.ids.submission.onchange();
+    await sleep(5);
+    assert.equal(overlap.ids['plot-loading-text'].textContent, 'Loading submission 1770672364');
+    gates['1770678690'](); await sleep(20);
+    assert.equal(overlap.ids['plot-loading'].hidden, false, 'older load finishing does not clear the loader');
+    assert.equal(overlap.ids.finalize.disabled, true);
+    assert.equal(overlap.get('loadedSubmission'), null);
+    gates['1770672364'](); await second; await sleep(20);
+    assert.equal(overlap.ids['plot-loading'].hidden, true);
+    assert.equal(overlap.get('loadedSubmission'), '1770672364');
+    assert.equal(overlap.ids.submission.disabled, false);
+    ok('overlapping loads keep the loader until the latest finishes');
+  }
 
   // load list and first submission
   let state = { statuses: { '1770672364': 'finalized' }, labels: { '1770672364': 'Finalized' } };
