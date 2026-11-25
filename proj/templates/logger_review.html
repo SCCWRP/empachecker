@@ -23,8 +23,8 @@
   .card { min-height:0; min-width:0; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--card); box-shadow:0 1px 2px rgba(60,64,67,.08),0 1px 3px 1px rgba(60,64,67,.05); }
   .controls { display:flex; flex-direction:column; gap:clamp(10px,2.2vh,22px); overflow-y:auto; }
   .row2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(8px,1.2vh,12px); min-width:0; }
-  .test-toggles { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(2px,.9vh,10px) 8px; min-width:0; }
-  .test-toggle { flex-direction:row; align-items:center; gap:6px; min-height:28px; color:var(--ink); font-size:.9375rem; font-weight:400; cursor:pointer; }
+  .test-toggles { display:grid; grid-template-columns:auto auto; justify-content:start; gap:clamp(2px,.9vh,10px) 8px; min-width:0; }
+  .test-toggle { flex-direction:row; align-items:center; gap:6px; min-height:28px; color:var(--ink); font-size:.9375rem; font-weight:400; cursor:pointer; white-space:nowrap; }
   .test-toggle input { width:16px; height:16px; flex:none; padding:0; accent-color:var(--blue); }
   .test-swatch { flex:none; width:10px; height:10px; border-radius:50%; }
   .threshold-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
@@ -308,7 +308,7 @@ let parameterChecks=[];
 // Tests shown on the plot for the parameter under review. Display only, reset when the parameter changes.
 const TEST_COLORS={range:'#7b3fbf',spike:'#e08a00',roc:'#c4161c',flatline:'#1b8a5a'};
 let shownTests={};
-const resetTests=()=>{shownTests={range:true,spike:true,roc:true,flatline:true};};
+const resetTests=()=>{shownTests={range:false,spike:false,roc:false,flatline:false};};
 resetTests();
 const unitAsk={};
 let loadedSubmission = null;
@@ -326,6 +326,8 @@ const testsEnabled = id => id===reviewedKey();
 const plottedEntries = () => { const r=reviewedKey(),o=overlayKeys(); return Object.entries(currentSubmission().series).filter(([id])=>id===r||o.includes(id)); };
 const emptyThresholds = () => ({range:{},spike:{},roc:{},flatline:{}});
 // The unit the reviewer chose for a series, or its recorded unit.
+// The unit a change request email was sent for, per 'submission|series key' (saved in the draft as unit_request_sent).
+const unitRequested = {};
 const unitFor = id => units[seriesKey(id)] || seriesById(id).unit;
 // Default thresholds in a unit, converted by the server. A unit with no conversion has none.
 function defaultsFor(series,unit) {
@@ -409,6 +411,7 @@ function collectThresholds(id) {
     const unit=units[id+'|'+key]||series.unit;
     out[key]=clone(thresholds[id+'|'+key]||defaultsFor(series,unit));
     if (unit!==series.unit) out[key].unit=unit;
+    if (unitRequested[id+'|'+key]) out[key].unit_request_sent=unitRequested[id+'|'+key];
   }
   return out;
 }
@@ -419,6 +422,7 @@ function restoreThresholds(id,saved) {
     const series=sub.series[key]; if (!series) continue;
     const unit=typeof block.unit==='string'&&block.unit&&block.unit!==series.unit?block.unit:series.unit;
     if (unit!==series.unit) units[id+'|'+key]=unit; else delete units[id+'|'+key];
+    if (typeof block.unit_request_sent==='string'&&block.unit_request_sent) unitRequested[id+'|'+key]=block.unit_request_sent; else delete unitRequested[id+'|'+key];
     const merged=clone(defaultsFor(series,unit));
     for (const test of Object.keys(TESTS)) merged[test]=Object.assign({},merged[test]||{},block[test]||{});
     thresholds[id+'|'+key]=merged;
@@ -674,15 +678,29 @@ function buildParameterSelect() {
   if (id) select.value=reviewedKey();
   select.disabled=!id;
 }
+// Finalizing a parameter whose chosen unit differs from the recorded one asks the server to email the unit change SQL, once per unit.
+async function requestUnitChange(id,key,saved) {
+  const series=D.submissions[id]&&D.submissions[id].series[key], unit=units[id+'|'+key];
+  if (!series||!unit||unit===series.unit||unitRequested[id+'|'+key]===unit) return;
+  if (!(await saved)) return;
+  try {
+    const data=await api('POST','/submissions/'+id+'/unit-change',{seriesKey:key,unit});
+    unitRequested[id+'|'+key]=unit;
+    if (data.sent&&loadedSubmission===id) message('app-message','Unit change request sent for '+series.label+'.');
+  } catch (err) {
+    if (loadedSubmission===id) message('app-message',err.message,true);
+  }
+}
 function saveReviewed(key,on) {
   if (!loadedSubmission) return;
   const review=readReview(loadedSubmission), set=new Set(review.reviewedParameters||[]);
   if (on) set.add(key); else set.delete(key);
   review.reviewedParameters=[...set];
   buildParameterSelect(); renderReviewed();
-  scheduleSave(loadedSubmission,0);
+  const saved=scheduleSave(loadedSubmission,0);
   message('review-message',reviewStatus(review),!!review._error);
   setReviewBusy(false);
+  return saved;
 }
 const dropdowns=[];
 function makeDropdown(host) {
@@ -1110,7 +1128,9 @@ $('unit-no').onchange=()=>{ if ($('unit-no').checked) chooseUnitMode(false); };
 $('unit-select').onchange=()=>applyUnit($('unit-select').value);
 $('finalize-parameter').onclick=()=>{
   const key=reviewedKey(); if (!loadedSubmission||!key) return;
-  saveReviewed(key,!(readReview(loadedSubmission).reviewedParameters||[]).includes(key));
+  const finalizing=!(readReview(loadedSubmission).reviewedParameters||[]).includes(key);
+  const saved=saveReviewed(key,finalizing);
+  if (finalizing) requestUnitChange(loadedSubmission,key,saved);
 };
 $('parameter-toggle').onclick=()=>{if($('parameter-options').hidden)openParameterOptions();else closeParameterOptions();};
 $('parameter-toggle').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();openParameterOptions(true);}};

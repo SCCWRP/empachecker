@@ -184,17 +184,21 @@ def seed_unit_row(store, key):
                       "flagged": True, "correct_unit": None, "reviewer_email": None, "reviewed_date": None}
 
 
-def test_chosen_unit_is_recorded_only_on_an_existing_unit_review_row(unit_store):
+def test_chosen_unit_is_not_written_to_the_unit_review_table(unit_store):
     c = signed_in(unit_store)
     _, key = pressure_key(c)
-    put = lambda unit: c.put(f"/logger-review/api/submissions/{SID}/review", json=draft(thresholds={key: {"unit": unit}}))
-    assert put("mbar").status_code == 200
-    assert unit_store.units == {}                                  # no row, nothing inserted
     seed_unit_row(unit_store, key)
-    assert put("mbar").status_code == 200
-    assert unit_store.units[1]["correct_unit"] == "mbar" and unit_store.units[1]["reviewer_email"] == A
-    writes = len(unit_store.writes)
-    assert put("mbar").status_code == 200 and len(unit_store.writes) == writes + 1   # only the draft, no second unit write
-    assert put("psi").status_code == 200 and unit_store.units[1]["correct_unit"] == "psi"
-    assert put("cmH2O").status_code == 200 and unit_store.units[1]["correct_unit"] == "psi"     # recorded unit: row untouched
-    assert put("furlongs").status_code == 200 and unit_store.units[1]["correct_unit"] == "psi"  # not an allowed unit: not recorded
+    put = lambda unit: c.put(f"/logger-review/api/submissions/{SID}/review", json=draft(thresholds={key: {"unit": unit}}))
+    for unit in ("mbar", "psi", "cmH2O", "furlongs"):
+        assert put(unit).status_code == 200
+    assert unit_store.units[1]["correct_unit"] is None and unit_store.units[1]["reviewer_email"] is None
+    assert {w[0] for w in unit_store.writes} == {"draft"}                 # only drafts were written
+    assert unit_store.reviews[SID]["thresholds"][key] == {"unit": "furlongs"}
+
+
+def test_validation_accepts_unit_request_sent():
+    assert validation.thresholds({"k": {"unit": "cm", "unit_request_sent": " cm "}}) == {"k": {"unit": "cm", "unit_request_sent": "cm"}}
+    assert validation.thresholds({"k": {"unit_request_sent": None}}) == {"k": {}}
+    for bad in (5, ["cm"], "x" * 51):
+        with pytest.raises(ValidationError, match="unit_request_sent"):
+            validation.thresholds({"k": {"unit_request_sent": bad}})

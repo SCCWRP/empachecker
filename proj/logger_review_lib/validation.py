@@ -67,7 +67,8 @@ def periods(value, name):
 
 
 def thresholds(value):
-    """None, or {series key: {test: {field: number or null}, "unit": the unit the reviewer chose}}."""
+    """None, or {series key: {test: {field: number or null}, "unit": the unit the reviewer chose,
+    "unit_request_sent": the unit a change request email was sent for}}."""
     if value is None:
         return None
     if not isinstance(value, dict):
@@ -80,11 +81,11 @@ def thresholds(value):
             raise ValidationError(f"thresholds[{key}] must be an object")
         clean = {}
         for test, fields in block.items():
-            if test == "unit":
+            if test in ("unit", "unit_request_sent"):
                 if fields is not None and (not isinstance(fields, str) or len(fields.strip()) > MAX_UNIT):
-                    raise ValidationError(f"thresholds[{key}].unit must be text of at most {MAX_UNIT} characters")
+                    raise ValidationError(f"thresholds[{key}].{test} must be text of at most {MAX_UNIT} characters")
                 if fields and fields.strip():
-                    clean["unit"] = fields.strip()
+                    clean[test] = fields.strip()
                 continue
             if test not in THRESHOLD_FIELDS:
                 raise ValidationError(f"thresholds[{key}] has an unknown test {test!r}")

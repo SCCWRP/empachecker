@@ -73,8 +73,11 @@ Each series has a Unit selector above its threshold table (the recorded unit fir
 allowed units from the checker's `lu_*_unit` tables). Picking a unit treats the values as recorded in it:
 the server sends `defaults_by_unit` (built with `thresholds_for_raw`, so the page does no unit math), the
 thresholds are replaced by the converted defaults and the flags and axis label update at once. The chosen
-unit is saved as a `unit` key in that series' block of the draft's `thresholds`, finalization runs the QC
-with it, and it is copied to `correct_unit` in `sde.tbl_wq_logger_unit_review` only when that series already has a row there.
+unit is saved as a `unit` key in that series' block of the draft's `thresholds` and finalization runs the QC
+with it; the app never writes the raw or unit review tables for it. Clicking Finalize this parameter with a unit that differs
+from the recorded one calls `POST /logger-review/api/submissions/<sid>/unit-change`, which emails an UPDATE script for
+`sde.tbl_wq_logger_raw` (to `duyn@sccwrp.org`, or app config `LOGGER_REVIEW_UNIT_EMAIL`) through the checker's mail
+settings, once per series and unit (recorded as `unit_request_sent` in the draft thresholds).
 
 Default QC thresholds are read from `sde.lu_wq_logger_qc_threshold` on every submission load
 (one row per parameter, region `All`; a named-region row such as South overrides the range only;

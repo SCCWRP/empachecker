@@ -71,6 +71,11 @@ class FakeStore:
     def fetch_raw(self, sid, limit):
         return copy.deepcopy(self.raw.get(sid, [])[:limit])
 
+    def count_unit_rows(self, sid, identity, unit_column, unit_values):
+        keys = ("siteid", "stationno", "sensortype", "sensorid")
+        return sum(1 for r in self.raw.get(sid, []) if tuple(r.get(k) for k in keys) == tuple(identity)
+                   and r.get(unit_column) in unit_values)
+
     def fetch_thresholds(self):
         return copy.deepcopy(self.thresholds)
 

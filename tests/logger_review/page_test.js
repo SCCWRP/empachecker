@@ -24,6 +24,10 @@ function makeRoutes(state) {
       state.review = { ...body, exists: true, status: 'draft', updatedDate: 'now', decidedAt: null };
       return { status: 200, json: { review: state.review } };
     }
+    if (method === 'POST' && url.endsWith('/unit-change')) {
+      if (state.unitError) return state.unitError;
+      return { status: 200, json: { sent: true, rows: 7 } };
+    }
     if (method === 'POST') {
       if (state.postError) return state.postError;
       state.review = { ...state.review, status: body.decision, decidedAt: new Date('2026-11-11T20:00:00Z').toISOString() };
@@ -346,7 +350,8 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(!/test-options|test-label|round-check|radiogroup|testChoice/.test(html));
   const pkeys = FIRST_KEYS, k0 = pkeys[0], k1 = pkeys[1], k2 = pkeys[2];
   assert(pkeys.length >= 3);
-  const traces = () => JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).traces.map(t=>({uid:t.uid,visible:t.visible,showlegend:t.showlegend}))')));
+  // the toggles default to unchecked, so this helper turns every test on to see which series would get markers
+  const traces = () => JSON.parse(JSON.stringify(app.get('shownTests={range:true,spike:true,roc:true,flatline:true};plotSpec(plottedEntries()).traces.map(t=>({uid:t.uid,visible:t.visible,showlegend:t.showlegend}))')));
   const serKey = param => app.get(`Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='${param}')[0]`);
   const plotted = () => app.get('plottedEntries().map(([id])=>id)');
   const plotChecks = () => app.ids['parameter-options'].children.map(l => l.children[0]);
@@ -500,6 +505,51 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(oddApp.ids['unit-no'].checked, true);
   }
   ok('unit question: No by default, Yes shows the select that converts thresholds, redraws, labels the axis and saves; No reverts; a saved unit opens with Yes');
+  // Finalize this parameter with a changed unit asks the server to email the unit change SQL, once
+  {
+    const unitPosts = a => a.calls.filter(c => c.url.endsWith('/unit-change'));
+    const setup = async (review = emptyReview) => {
+      const a = await bootOpen(makeRoutes({ review }));
+      const kp = a.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]");
+      a.ids.parameter.value = kp; a.ids.parameter.onchange();
+      return { a, kp };
+    };
+    const chooseUnit = (a, unit) => { a.ids['unit-yes'].checked = true; a.ids['unit-yes'].onchange(); a.ids['unit-select'].value = unit; a.ids['unit-select'].onchange(); };
+    let { a, kp } = await setup();
+    chooseUnit(a, 'kPa');
+    a.ids['finalize-parameter'].onclick(); await sleep(100);
+    assert.equal(unitPosts(a).length, 1);
+    assert.deepEqual(unitPosts(a)[0].body, { seriesKey: kp, unit: 'kPa' });
+    assert.equal(a.ids['app-message'].textContent, 'Unit change request sent for raw_pressure.');
+    assert.equal(a.ids['app-message'].classes.has('error'), false);
+    assert(a.calls.findIndex(c => c.method === 'PUT') < a.calls.findIndex(c => c.url.endsWith('/unit-change')), 'the draft is saved first');
+    // reopen does not call the endpoint, finalizing again after it was sent does not either
+    a.ids['finalize-parameter'].onclick(); await sleep(100);
+    a.ids['finalize-parameter'].onclick(); await sleep(100);
+    assert.equal(unitPosts(a).length, 1);
+    assert.equal(puts(a).at(-1).body.thresholds[kp].unit_request_sent, 'kPa', 'the sent mark stays in later saves');
+    // a changed unit already marked as sent in the saved draft is not requested again
+    ({ a, kp } = await setup({ ...emptyReview, exists: true, thresholds: { [kp]: { unit: 'kPa', unit_request_sent: 'kPa' } } }));
+    a.ids['finalize-parameter'].onclick(); await sleep(100);
+    assert.equal(unitPosts(a).length, 0);
+    // an unchanged unit does not call it
+    ({ a, kp } = await setup());
+    a.ids['finalize-parameter'].onclick(); await sleep(100);
+    assert.equal(unitPosts(a).length, 0);
+    assert.equal(a.ids['app-message'].textContent, '');
+    // reopening a finalized parameter that has a changed unit does not call it
+    ({ a, kp } = await setup({ ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS, thresholds: { [kp]: { unit: 'kPa' } } }));
+    a.ids['finalize-parameter'].onclick(); await sleep(100);
+    assert.equal(unitPosts(a).length, 0);
+    // a failed request shows the server message as an error
+    const failing = boot(makeRoutes({ review: emptyReview, unitError: { status: 502, json: { error: { message: 'The unit change request could not be emailed. Try again.' } } } })); await sleep(50);
+    const fk = failing.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]");
+    failing.ids.parameter.value = fk; failing.ids.parameter.onchange();
+    chooseUnit(failing, 'kPa'); failing.ids['finalize-parameter'].onclick(); await sleep(100);
+    assert.equal(failing.ids['app-message'].textContent, 'The unit change request could not be emailed. Try again.');
+    assert.equal(failing.ids['app-message'].classes.has('error'), true);
+  }
+  ok('Finalize this parameter with a changed unit requests the unit change email once; unchanged, reopen and already sent do not');
   // test toggles under the Parameter select: display only
   {
     state = {}; app = await bootOpen(makeRoutes(state));
@@ -512,7 +562,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(box().hidden, false);
     assert.deepEqual(box().children.map(l => l.children[2].textContent), ['Range', 'Spike', 'Rate of change', 'Flatline']);
     assert.deepEqual(box().children.map(l => l.children[1].style.background), ['#7b3fbf', '#e08a00', '#c4161c', '#1b8a5a']);
-    assert.deepEqual(checks().map(c => c.checked), [true, true, true, true]);
+    assert.deepEqual(checks().map(c => c.checked), [false, false, false, false], 'all unchecked by default');
+    assert.deepEqual(testsOn('visible'), []); assert.deepEqual(testsOn('showlegend'), []);
+    assert(/\.test-toggle \{[^}]*white-space:nowrap/.test(html), 'Rate of change stays on one line');
+    checks().forEach(c => { c.checked = true; c.onchange(); });
     assert.deepEqual(testsOn('visible'), ALL); assert.deepEqual(testsOn('showlegend'), ALL);
     const before = JSON.stringify(mk().filter(t => t.uid.split('|').at(-2) === 'spike'));
     const saves = puts(app).length;
@@ -533,10 +586,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
     checks()[0].checked = false; checks()[0].onchange(); checks()[3].checked = false; checks()[3].onchange();
     assert.deepEqual(testsOn('visible'), ['spike', 'roc']);
     pick(k1);
-    assert.deepEqual(checks().map(c => c.checked), [true, true, true, true]);
-    assert.deepEqual(testsOn('visible'), ALL);
+    assert.deepEqual(checks().map(c => c.checked), [false, false, false, false]);
+    assert.deepEqual(testsOn('visible'), []);
     // overlays have no markers whatever the toggles say
-    checks()[2].checked = false; checks()[2].onchange();
+    checks()[2].checked = true; checks()[2].onchange();
     assert(mk().every(t => t.uid.startsWith(k1 + '|') || !t.visible));
     assert(!/finalized|\u2713/.test(box().children.map(l => l.children[2].textContent).join('')), 'finalized state stays in the Parameter select');
   }

@@ -248,6 +248,31 @@ class Store:
         with self.engine.connect() as c:
             return [dict(r) for r in c.execute(sql, {"sid": sid, "limit": limit}).mappings()]
 
+    def count_unit_rows(self, sid, identity, unit_column, unit_values):
+        """Read-only: raw rows of one sensor whose unit column holds one of unit_values (None matches NULL).
+        unit_column must be a raw_<parameter>_unit name from the fixed parameter list; identity is
+        (siteid, stationno, sensortype, sensorid)."""
+        if not re.fullmatch(r"raw_[a-z_]+_unit", unit_column):
+            raise ValueError("bad unit column")
+        clauses, params = ["submissionid = :sid"], {"sid": sid}
+        for i, (col, v) in enumerate(zip(("siteid", "stationno", "sensortype", "sensorid"), identity)):
+            if v is None:
+                clauses.append(f"{col} IS NULL")
+            else:
+                clauses.append(f"{col} = :i{i}")
+                params[f"i{i}"] = v
+        parts = []
+        for i, v in enumerate(unit_values):
+            if v is None:
+                parts.append(f"{unit_column} IS NULL")
+            else:
+                parts.append(f"{unit_column} = :u{i}")
+                params[f"u{i}"] = v
+        clauses.append("(" + " OR ".join(parts) + ")")
+        sql = text(f"SELECT count(*) FROM {RAW} WHERE " + " AND ".join(clauses))
+        with self.engine.connect() as c:
+            return int(c.execute(sql, params).scalar())
+
     def fetch_thresholds(self):
         """Rows of the default threshold lookup, or None when the table does not exist yet."""
         sql = text(f"SELECT * FROM {THRESHOLD} ORDER BY parameter, region")

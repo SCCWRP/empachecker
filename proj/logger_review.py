@@ -6,9 +6,10 @@ a shared password whose PBKDF2 hash is LOGGER_REVIEW_PASSWORD_HASH in proj/confi
 and sde.tbl_wq_logger_final (see logger_review_lib/store.py). Raw data is never edited.
 
 The page's unit selector lets a reviewer pick the unit a series was really recorded in; the chosen
-unit is saved in the draft's thresholds and, when the series has a row there, in
-sde.tbl_wq_logger_unit_review (see logger_review_lib/unit_review.py, which flags series whose mean is
-10x or more away from the usual mean for the same parameter and unit).
+unit is saved in the draft's thresholds (the raw table and the unit review table are not written by
+the review). Finalizing the parameter emails the data manager an UPDATE script for the raw table (see
+unit_change_request and logger_review_lib/unit_change.py). logger_review_lib/unit_review.py flags
+series whose mean is 10x or more away from the usual mean for the same parameter and unit.
 """
 import hashlib
 import hmac
@@ -22,10 +23,11 @@ from pathlib import Path
 
 from flask import Blueprint, current_app, g, jsonify, redirect, render_template, request, session, url_for
 
-from .logger_review_lib import removal, unit_review, validation
+from .logger_review_lib import removal, unit_change, unit_review, validation
 from .logger_review_lib import series as sr
 from .logger_review_lib.store import ReviewTablesMissing, Store, reviewed_column_missing
 from .logger_review_lib.validation import ValidationError
+from .utils.mail import send_mail
 
 logger_review = Blueprint("logger_review", __name__)
 
@@ -352,30 +354,6 @@ def allowed_units():
         return {}
 
 
-def record_chosen_units(sid, review, user):
-    """A unit the reviewer chose that differs from the recorded one goes into correct_unit of that series'
-    unit review row, only when the row already exists and holds another value. Never inserts rows.
-    The draft is already saved, so a failure here is logged and does not fail the save."""
-    chosen = {k: b["unit"] for k, b in (review["thresholds"] or {}).items() if b.get("unit")}
-    chosen = {k: u for k, u in chosen.items() if len(k.split("|")) == 6 and k.split("|")[-1] != u}
-    if not chosen:
-        return
-    try:
-        options = allowed_units()
-        payload = {"series": dict.fromkeys(chosen)}
-        updates = []
-        for item in store().list_unit_reviews():
-            if str(item["submissionid"]) != str(sid):
-                continue
-            key = _series_key_for(item, payload)
-            if key and chosen[key] != item.get("correct_unit") and chosen[key] in options.get(item["parameter"], []):
-                updates.append((item["objectid"], chosen[key]))
-        if updates:
-            store().save_units(updates, user)
-    except Exception:
-        current_app.logger.warning("could not record the chosen unit in the unit review table", exc_info=True)
-
-
 @logger_review.get("/logger-review/api/submissions/<sid>")
 def get_submission(sid):
     reviewer_or_401()
@@ -397,8 +375,74 @@ def put_review(sid):
     review = validation.review_body(request.get_json(silent=True))
     require_submission(sid)
     store().save_draft(sid, review, user)
-    record_chosen_units(sid, review, user)
     return jsonify({"review": review_json(store().get_review(sid))})
+
+
+UNIT_EMAIL_DEFAULT = "duyn@sccwrp.org"
+
+
+def send_unit_change_email(to, subject, body):
+    """The only place the review sends mail, so the local preview and the tests can replace it."""
+    send_mail(current_app.mail_from, [to], subject, body, server=current_app.config["MAIL_SERVER"])
+
+
+@logger_review.post("/logger-review/api/submissions/<sid>/unit-change")
+def unit_change_request(sid):
+    """Email the data manager a SQL script that sets the recorded unit of one series in the raw table.
+    Nothing is written to the raw table. A request is sent once per series and unit."""
+    user = reviewer_or_401()
+    sid = validation.submission_id(sid)
+    body = json_body()
+    key, unit = body.get("seriesKey"), body.get("unit")
+    if not isinstance(key, str) or not key or len(key) > validation.MAX_KEY or not isinstance(unit, str) \
+            or not unit.strip() or len(unit.strip()) > validation.MAX_UNIT:
+        raise ValidationError("seriesKey and unit are required")
+    unit = unit.strip()
+    require_submission(sid)
+    raw = load_rows(sid)
+    sites = store().fetch_sites([r.get("siteid") for r in raw])
+    try:
+        norm = sr.normalize_rows(raw)
+        norm.sort(key=lambda r: (r["samplecollectiontimestamp"], r["objectid"]))
+        found = next((s for s in sr.build_series(norm, default_thresholds(), sites) if s.key == key), None)
+    except sr.DataError as e:
+        raise ApiError(422, "bad_data", str(e)) from None
+    if found is None:
+        raise ValidationError("seriesKey is not a series of this submission")
+    if unit == found.unit:
+        raise ValidationError("The unit is the recorded unit; there is nothing to change")
+    if unit not in allowed_units().get(found.parameter, []):
+        raise ValidationError(f"{unit} is not an allowed unit for raw_{found.parameter}")
+    column = unit_change.unit_column(found.parameter)
+    if column not in found.rows[0]:
+        raise ValidationError(f"raw_{found.parameter} has no unit column")
+    saved = store().get_review(sid)
+    thresholds = (saved or {}).get("thresholds") or {}
+    if (thresholds.get(key) or {}).get("unit_request_sent") == unit:
+        return jsonify({"sent": False, "already": True})
+    identity = tuple(found.identity)
+    old_values = {r.get(column) for r in found.rows}
+    count = store().count_unit_rows(sid, identity, column, old_values)
+    if count == 0:
+        raise ApiError(409, "no_matching_rows", "No raw rows match this series, so there is nothing to update.")
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+    sql = unit_change.build_sql(sid, identity, found.parameter, old_values, unit, count, user, stamp)
+    link = request.host_url.rstrip("/") + page_base()
+    subject, text_body = unit_change.build_email(sid, identity, found.parameter, old_values, unit, count, user, stamp, link, sql)
+    try:
+        send_unit_change_email(current_app.config.get("LOGGER_REVIEW_UNIT_EMAIL") or UNIT_EMAIL_DEFAULT, subject, text_body)
+    except Exception:
+        current_app.logger.error("Unit change email for submission %s could not be sent", sid, exc_info=True)
+        raise ApiError(502, "email_failed", "The unit change request could not be emailed. Try again.") from None
+    try:   # remember the request in the draft so it is not sent twice
+        review = {k: saved[k] for k in ("notes", "removeFails", "removedPeriods", "keptPeriods", "reviewedParameters")} if saved else \
+            {"notes": "", "removeFails": False, "removedPeriods": [], "keptPeriods": [], "reviewedParameters": []}
+        thresholds[key] = {**(thresholds.get(key) or {}), "unit_request_sent": unit}
+        review["thresholds"] = thresholds
+        store().save_draft(sid, review, user)
+    except Exception:
+        current_app.logger.error("Unit change request for submission %s was sent but not recorded in the draft", sid, exc_info=True)
+    return jsonify({"sent": True, "rows": count})
 
 
 @logger_review.post("/logger-review/api/submissions/<sid>/decision")
