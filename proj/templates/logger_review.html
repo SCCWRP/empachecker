@@ -21,13 +21,21 @@
   .header-actions { display:flex; gap:6px; }
   .workspace { position:relative; display:grid; grid-template-columns:320px minmax(0, 1fr) 280px; gap:10px; min-height:0; }
   .card { min-height:0; min-width:0; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--card); box-shadow:0 1px 2px rgba(60,64,67,.08),0 1px 3px 1px rgba(60,64,67,.05); }
-  .controls { display:flex; flex-direction:column; gap:16px; overflow-y:auto; }
+  .controls { display:flex; flex-direction:column; gap:8px; overflow-y:auto; }
+  .row2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; min-width:0; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
+  .chip { display:inline-flex; align-items:center; gap:3px; min-height:24px; padding:2px 8px; border:1px solid var(--border); border-radius:12px; background:#fff; color:var(--ink-light); font-size:.75rem; line-height:1.2; font-weight:500; cursor:pointer; user-select:none; }
+  .chip.done { border-color:var(--green); background:#e6f4ea; color:var(--green); }
+  .chip.current { box-shadow:0 0 0 2px rgba(26,115,232,.45); }
+  .chip:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  .threshold-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+  .threshold-head label { flex:1; max-width:190px; }
   .submission-loading { position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg); color:var(--ink); }
   #review-page[aria-busy="true"] { visibility:hidden; }
   .loading-spinner { width:44px; height:44px; flex:none; border:3px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:loading-spin .8s linear infinite; }
   @keyframes loading-spin { to { transform:rotate(360deg); } }
   @media (prefers-reduced-motion:reduce) { .loading-spinner { animation:none; } }
-  .selector-label,.parameter-picker,.field-group { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .selector-label,.parameter-picker,.field-group { display:flex; flex-direction:column; gap:2px; min-width:0; }
   .parameter-picker { position:relative; }
   .parameter-trigger { display:block; width:100%; height:38px; min-height:38px; padding:7px 32px 7px 8px; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--border); border-radius:8px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235f6368' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; color:var(--ink); font:1rem "Roboto",system-ui,sans-serif; font-weight:400; box-shadow:none; }
   .parameter-trigger:hover:not(:disabled) { background-color:#fff; box-shadow:none; }
@@ -36,14 +44,14 @@
   .parameter-option { display:flex; flex-direction:row; align-items:center; gap:8px; padding:8px; cursor:pointer; color:var(--ink); }
   .parameter-option input { width:18px; height:18px; flex:none; padding:0; accent-color:var(--blue); }
   .group-label { color:var(--ink-light); font-size:.875rem; line-height:1.3; font-weight:500; }
-  .test-picker { display:flex; flex-direction:column; gap:16px; min-width:0; }
-  .threshold-wrap { display:flex; flex-direction:column; gap:6px; min-width:0; }
-  .threshold-panel { min-width:0; margin-top:6px; }
+  .test-picker { display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .threshold-wrap { display:flex; flex-direction:column; gap:4px; min-width:0; }
+  .threshold-panel { min-width:0; }
   .test-picker[hidden] { display:none; }
   .plot-empty { align-self:start; margin:8px 0 0; }
-  label { display:flex; flex-direction:column; gap:4px; color:var(--ink-light); font-size:.875rem; line-height:1.3; font-weight:500; }
-  select,input,textarea { width:100%; max-width:100%; min-width:0; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--ink); padding:7px 8px; font:1rem "Roboto",system-ui,sans-serif; }
-  select,input { height:38px; }
+  label { display:flex; flex-direction:column; gap:2px; color:var(--ink-light); font-size:.875rem; line-height:1.3; font-weight:500; }
+  select,input,textarea { width:100%; max-width:100%; min-width:0; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--ink); padding:4px 8px; font:1rem "Roboto",system-ui,sans-serif; }
+  select,input { height:32px; }
   textarea { resize:none; flex:1; min-height:60px; line-height:1.4; }
   select:focus,input:focus,textarea:focus { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(26,115,232,.18); }
   input.edited { background:#e8f0fe; border-color:var(--blue); }
@@ -53,16 +61,17 @@
   button:disabled { opacity:.45; cursor:default; }
   .control-tabs { display:none; gap:6px; }
   .control-tabs button { flex:1; }
-  .data-fields,.threshold-fields,.editor { display:grid; gap:10px; }
+  .data-fields,.threshold-fields,.editor { display:grid; gap:6px; }
   .threshold-table { width:100%; border-collapse:collapse; table-layout:fixed; font-size:.875rem; line-height:1.2; }
-  .threshold-table th,.threshold-table td { padding:3px 2px; text-align:left; }
+  .threshold-table th,.threshold-table td { padding:1px 2px; text-align:left; }
   .threshold-table thead th { font-weight:500; color:var(--ink-light); }
-  .threshold-table th:first-child { width:42%; }
+  .threshold-table th:first-child { width:38%; }
   .threshold-table tbody th { font-weight:500; }
-  .threshold-table input { height:34px; padding:4px 6px; font-variant-numeric:tabular-nums; }
+  .threshold-table input { height:28px; padding:2px 6px; font-variant-numeric:tabular-nums; }
   .threshold-table .test-start th,.threshold-table .test-start td { border-top:1px solid var(--border); }
   fieldset { min-width:0; padding:0; margin:0; border:0; }
   .actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:6px; }
+  .editor .actions button { min-height:30px; padding-top:4px; padding-bottom:4px; }
   .plot-card { display:grid; grid-template-rows:auto auto auto minmax(0,1fr); padding:8px; }
   .plot-instruction { margin:0; padding:4px 4px 0; color:var(--ink-light); font-size:14px; line-height:1.3; font-weight:400; }
   .plot-instruction .header-label { font-weight:500; }
@@ -116,11 +125,11 @@
     .control-tabs { display:flex; }
     .controls[data-section="data"] .threshold-fields,.controls[data-section="thresholds"] .data-fields { display:none; }
     label { gap:3px; line-height:1.2; }
-    select,input { height:32px; padding:4px 6px; }
-    .parameter-trigger { height:32px; min-height:32px; padding:4px 28px 4px 6px; }
+    select,input { height:30px; padding:3px 6px; }
+    .parameter-trigger { height:30px; min-height:30px; padding:4px 28px 4px 6px; }
     button { min-height:32px; padding:5px 8px; }
     .threshold-table th,.threshold-table td { padding:0 2px; }
-    .threshold-table input { height:28px; padding:2px 4px; }
+    .threshold-table input { padding:2px 4px; }
     .review { gap:6px; }
     .review-actions { gap:6px; }
     .message { padding:5px 6px; }
@@ -138,6 +147,7 @@
     .workspace[data-drawer="controls"] .controls,.workspace[data-drawer="review"] .review { display:flex; }
     .header-actions button { padding-left:9px; padding-right:9px; }
   }
+  @media (max-width:600px) { .row2 { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:900px) and (max-height:650px) { body { padding:4px; } }
 </style>
 </head>
@@ -148,30 +158,34 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. Tick Reviewed when you finish a parameter. A check mark in the dropdown shows it is reviewed.</li>
+      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. Click Finalize this parameter when you finish it, or Reopen this parameter to change it again. The chips under the Parameter dropdown show each parameter, green with a check mark once finalized. Click a chip to select that parameter.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test.</li>
-      <li>The threshold table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize writes the submission to the final data table. Finalize but need another QA holds it until a different reviewer finalizes. Reject submission keeps it out of the final table.</li>
-      <li>Editing a finalized, rejected or needs another QA review returns it to Draft and removes its rows from the final table.</li>
+      <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
+      <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission is available once every parameter is finalized and writes the submission to the final data table.</li>
+      <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
     </ul>
   </section>
   <p id="app-message" class="message" role="status" hidden></p>
   <div id="workspace" class="workspace" data-drawer="">
     <aside id="controls" class="card controls" data-section="data" aria-label="Submission controls">
       <div class="account"><span id="reviewer-email" class="account-email"></span><button id="sign-out" class="text-button" type="button">Sign out</button></div>
-      <label class="selector-label" for="site">Site <select id="site" disabled></select></label>
-      <label class="selector-label" for="year">Year <select id="year" disabled></select></label>
-      <label class="selector-label" for="status-filter">Status <select id="status-filter" disabled></select></label>
-      <label class="selector-label" for="submission">Submission ID <select id="submission" disabled aria-busy="true"></select></label>
+      <div class="row2">
+        <label class="selector-label" for="site">Site <select id="site" disabled></select></label>
+        <label class="selector-label" for="year">Year <select id="year" disabled></select></label>
+      </div>
+      <div class="row2">
+        <label class="selector-label" for="status-filter">Status <select id="status-filter" disabled></select></label>
+        <label class="selector-label" for="submission">Submission ID <select id="submission" disabled aria-busy="true"></select></label>
+      </div>
       <label class="selector-label" for="parameter">Parameter <select id="parameter" disabled></select></label>
+      <div id="parameter-chips" class="chips" role="group" aria-label="Parameters" hidden></div>
       <div id="test-picker" class="test-picker" hidden>
         <div id="threshold-wrap" class="threshold-wrap" hidden>
-          <span id="threshold-title" class="group-label">Threshold table</span>
           <div id="threshold-panel" class="threshold-panel"></div>
         </div>
       </div>
-      <label id="reviewed-picker" class="parameter-option" for="reviewed" hidden><input id="reviewed" type="checkbox"><span>Reviewed</span></label>
+      <button id="finalize-parameter" type="button" hidden>Finalize this parameter</button>
       <div id="qc-controls" hidden>
         <button id="instructions-toggle" type="button" aria-expanded="false" aria-controls="instructions">Instructions</button>
       </div>
@@ -224,9 +238,7 @@
       </div>
       <label class="notes-field" for="notes">Notes<textarea id="notes"></textarea></label>
       <div class="review-actions">
-        <button id="finalize" type="button">Finalize</button>
-        <button id="finalize-qa" type="button">Finalize but need another QA</button>
-        <button id="reject" type="button">Reject submission</button>
+        <button id="finalize" type="button">Finalize this submission</button>
       </div>
       <p id="review-message" class="message" role="status" hidden></p>
     </aside>
@@ -313,7 +325,7 @@ function reviewStatus(review) {
   let text=reviewStatusText(review);
   if (loadedSubmission&&review.status!=='finalized'&&review.status!=='rejected') {
     const missing=unreviewed(loadedSubmission);
-    if (missing.length) text=(text?text+' ':'')+'Review every parameter before finalizing: '+missing.join(', ')+'.';
+    if (missing.length) text=(text?text+' ':'')+'Finalize each parameter first: '+missing.join(', ')+'.';
   }
   return loadedSubmission&&isMultiSensor(loadedSubmission)?(text?text+' ':'')+MULTI_MESSAGE:text;
 }
@@ -506,7 +518,6 @@ async function finalize(status) {
   const id=loadedSubmission;
   if (!id) return;
   const review=readReview(id);
-  if (status==='rejected'&&!review.notes.trim()) { message('review-message','Add a note before rejecting.',true); $('notes').focus(); return; }
   setReviewBusy(true);
   try {
     await flushSave(id);
@@ -521,15 +532,31 @@ async function finalize(status) {
   } finally { setReviewBusy(false); }
 }
 function setReviewBusy(busy) {
-  for (const b of ['finalize','finalize-qa','reject']) {
-    const needsAll=b!=='reject'&&!!loadedSubmission&&unreviewed(loadedSubmission).length>0;
-    $(b).disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||needsAll;
-  }
+  const needsAll=!!loadedSubmission&&unreviewed(loadedSubmission).length>0;
+  $('finalize').disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||needsAll;
 }
 function renderReviewed() {
-  const id=loadedSubmission, key=reviewedKey();
-  $('reviewed-picker').hidden=!id||!key;
-  $('reviewed').checked=!!id&&!!key&&(readReview(id).reviewedParameters||[]).includes(key);
+  const id=loadedSubmission, key=reviewedKey(), box=$('parameter-chips');
+  const done=new Set(id?readReview(id).reviewedParameters||[]:[]), on=!!id&&!!key&&done.has(key);
+  $('finalize-parameter').hidden=!id||!key;
+  $('finalize-parameter').textContent=on?'Reopen this parameter':'Finalize this parameter';
+  box.hidden=!id||!key;
+  box.replaceChildren();
+  for (const [k,name] of id?seriesNames(id):[]) {
+    const chip=document.createElement('span');
+    chip.className='chip'; chip.dataset.key=k; chip.textContent=(done.has(k)?'\u2713 ':'')+name;
+    chip.setAttribute('role','button'); chip.setAttribute('tabindex','0');
+    chip.setAttribute('aria-label',name+(done.has(k)?', finalized':', not finalized'));
+    chip.setAttribute('aria-pressed',String(k===key));
+    chip.classList.toggle('done',done.has(k)); chip.classList.toggle('current',k===key);
+    chip.onclick=()=>chooseParameter(k);
+    chip.onkeydown=e=>{ if (e.key==='Enter'||e.key===' ') { e.preventDefault(); chooseParameter(k); } };
+    box.appendChild(chip);
+  }
+}
+function chooseParameter(key) {
+  if (!loadedSubmission||!seriesById(key)) return;
+  $('parameter').value=key; reviewChoice[$('submission').value]=key; syncReview();
 }
 function buildParameterSelect() {
   const id=loadedSubmission, select=$('parameter'), done=new Set(id?readReview(id).reviewedParameters||[]:[]);
@@ -717,14 +744,16 @@ async function loadSubmissionList() {
 function buildEditor(id) {
   const series=seriesById(id);
   const editor=document.createElement('div'); editor.className='editor';
+  const headRow=document.createElement('div'); headRow.className='threshold-head';
+  const title=document.createElement('span'); title.className='group-label'; title.textContent='Thresholds'; headRow.appendChild(title);
   const unitLabelBox=document.createElement('label'); unitLabelBox.className='selector-label';
-  const unitText=document.createElement('span'); unitText.textContent='Unit'; unitLabelBox.appendChild(unitText);
+  const unitText=document.createElement('span'); unitText.className='sr-only'; unitText.textContent='Unit'; unitLabelBox.appendChild(unitText);
   const unitSelect=document.createElement('select'); unitSelect.setAttribute('aria-label',series.label+' unit');
   const choices=series.unit_choices&&series.unit_choices.length?series.unit_choices:[series.unit];
   const chosen=unitFor(id);
   for (const u of choices.includes(chosen)?choices:choices.concat(chosen)) unitSelect.add(new Option(u===series.unit?u+' (recorded)':u,u));
   unitSelect.value=chosen;
-  unitLabelBox.appendChild(unitSelect);
+  unitLabelBox.appendChild(unitSelect); headRow.appendChild(unitLabelBox);
   const table=document.createElement('table'); table.className='threshold-table'; table.setAttribute('aria-label',series.label+' QC thresholds');
   const head=document.createElement('thead'); head.innerHTML='<tr><th scope="col">Test</th><th scope="col">Suspect</th><th scope="col">Fail</th></tr>';
   const body=document.createElement('tbody'); buildFields(id,body);
@@ -740,7 +769,7 @@ function buildEditor(id) {
     message('app-message',unit!==series.unit&&!(series.defaults_by_unit&&series.defaults_by_unit[unit])?'No conversion for '+unit+', thresholds cleared':'');
     draw(); saveThresholds(true);
   };
-  actions.appendChild(reset); editor.appendChild(unitLabelBox); editor.appendChild(table); editor.appendChild(actions);
+  actions.appendChild(reset); editor.appendChild(headRow); editor.appendChild(table); editor.appendChild(actions);
   return editor;
 }
 function applied(id) { return thresholdsFor(id); }
@@ -752,9 +781,9 @@ function buildFields(id,box) {
     ['range','Range min','suspect_min','fail_min'],
     ['range','Range max','suspect_max','fail_max'],
     ['spike','Spike','suspect','fail'],
-    ['roc','Rate of change (SD)','suspect_sd','fail_sd'],
-    ['roc','Minimum jump','min_step',null],
-    ['flatline','Flatline (repeats)','suspect_n','fail_n']
+    ['roc','ROC (SD)','suspect_sd','fail_sd'],
+    ['roc','Min jump','min_step',null],
+    ['flatline','Flatline (n)','suspect_n','fail_n']
   ];
   let previous=null;
   for (const [test,label,suspect,fail] of rows) {
@@ -902,7 +931,10 @@ $('site').onchange=()=>afterChoice(renderYears);
 $('year').onchange=()=>afterChoice(renderSubmissionChoices);
 $('status-filter').onchange=()=>afterChoice(renderSubmissionChoices);
 $('parameter').onchange=()=>{reviewChoice[$('submission').value]=$('parameter').value;syncReview();};
-$('reviewed').onchange=()=>{ if (reviewedKey()) saveReviewed(reviewedKey(),$('reviewed').checked); };
+$('finalize-parameter').onclick=()=>{
+  const key=reviewedKey(); if (!loadedSubmission||!key) return;
+  saveReviewed(key,!(readReview(loadedSubmission).reviewedParameters||[]).includes(key));
+};
 $('parameter-toggle').onclick=()=>{if($('parameter-options').hidden)openParameterOptions();else closeParameterOptions();};
 $('parameter-toggle').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();openParameterOptions(true);}};
 $('parameter-options').onkeydown=e=>{
@@ -939,11 +971,6 @@ $('period-confirm').onclick=()=>{
   renderRemoval();draw();
 };
 $('finalize').onclick=()=>finalize('finalized');
-$('finalize-qa').onclick=()=>finalize('needs_another_qa');
-$('reject').onclick=()=>{
-  if (!$('notes').value.trim()) { message('review-message','Add a note before rejecting.',true); $('notes').focus(); return; }
-  finalize('rejected');
-};
 function setDrawer(drawer) {
   $('workspace').dataset.drawer=drawer;
   for (const name of ['controls','review']) $(name+'-toggle').setAttribute('aria-expanded',String(drawer===name));

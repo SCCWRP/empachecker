@@ -154,9 +154,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(texts('submission'), ['Choose submission', '1729879198 · troll · Not reviewed']);
   ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
 
-  // Parameter select + one Reviewed checkbox: buttons wait for every parameter, state is saved with the draft
+  // Parameter select, chips and Finalize/Reopen this parameter: the submission button waits for every parameter, state is saved with the draft
   state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
-  const reviewedBox = () => app.ids.reviewed;
+  const fpBtn = () => app.ids['finalize-parameter'];
+  const chips = () => app.ids['parameter-chips'].children;
   const pick = key => { app.ids.parameter.value = key; app.ids.parameter.onchange(); };
   const optTexts = () => app.ids.parameter.options.map(o => o.text);
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
@@ -164,37 +165,55 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(app.ids.parameter.options.map(o => o.value), FIRST_KEYS);
   assert.deepEqual(optTexts(), names);
   assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
-  assert.equal(app.ids['reviewed-picker'].hidden, false);
-  assert.equal(reviewedBox().checked, false);
-  assert(/<label id="reviewed-picker"[^>]*>\s*<input id="reviewed" type="checkbox"><span>Reviewed<\/span>/.test(html));
-  assert.equal(app.ids['review-message'].textContent, 'Review every parameter before finalizing: ' + names.join(', ') + '.');
-  assert.equal(app.ids.finalize.disabled, true); assert.equal(app.ids['finalize-qa'].disabled, true);
-  assert.equal(app.ids.reject.disabled, false, 'reject does not need every parameter reviewed');
+  assert(!html.includes('id="reviewed"') && !/>Reviewed</.test(html), 'no Reviewed checkbox');
+  assert(/<button id="finalize-parameter" type="button" hidden>Finalize this parameter<\/button>/.test(html));
+  assert(/<button id="finalize" type="button">Finalize this submission<\/button>/.test(html));
+  assert(!/id="finalize-qa"|id="reject"|Reject submission|another QA<\/button>/.test(html), 'no needs another QA or reject buttons');
+  assert(app.ids['finalize-qa'] === undefined && app.ids.reject === undefined);
+  assert(html.indexOf('id="parameter-chips"') > html.indexOf('id="parameter"') && html.indexOf('id="parameter-chips"') < html.indexOf('id="threshold-wrap"'), 'chips sit right under the Parameter select');
+  assert.equal(fpBtn().hidden, false); assert.equal(fpBtn().textContent, 'Finalize this parameter');
+  assert.equal(app.ids['parameter-chips'].hidden, false);
+  const chipState = () => chips().map(c => [c.textContent, c.classes.has('done'), c.classes.has('current')]);
+  assert.deepEqual(chipState(), names.map((n, j) => [n, false, j === 0]));
+  assert.equal(app.ids['review-message'].textContent, 'Finalize each parameter first: ' + names.join(', ') + '.');
+  assert.equal(app.ids.finalize.disabled, true);
   for (const [i, key] of FIRST_KEYS.entries()) {
     pick(key);
     assert.equal(app.ids.parameter.value, key);
-    assert.equal(reviewedBox().checked, false, 'the checkbox follows the selected parameter');
-    reviewedBox().checked = true; reviewedBox().onchange(); await sleep(20);
+    assert.equal(fpBtn().textContent, 'Finalize this parameter', 'the button follows the selected parameter');
+    fpBtn().onclick(); await sleep(20);
     assert.equal(app.ids.parameter.value, key, 'selection survives the label update');
-    assert.deepEqual(optTexts(), names.map((n, j) => j <= i ? n + ' \u2713' : n));
+    assert.equal(fpBtn().textContent, 'Reopen this parameter');
+    assert.deepEqual(optTexts(), names.map((n, j) => j <= i ? n + ' ✓' : n));
+    assert.deepEqual(chipState(), names.map((n, j) => [(j <= i ? '✓ ' : '') + n, j <= i, j === i]));
     const left = names.slice(i + 1);
-    assert.equal(app.ids.finalize.disabled, left.length > 0); assert.equal(app.ids['finalize-qa'].disabled, left.length > 0);
-    assert(left.length ? app.ids['review-message'].textContent.endsWith('before finalizing: ' + left.join(', ') + '.') : !app.ids['review-message'].textContent.includes('Review every parameter'));
+    assert.equal(app.ids.finalize.disabled, left.length > 0);
+    assert(left.length ? app.ids['review-message'].textContent.endsWith('Finalize each parameter first: ' + left.join(', ') + '.') : !app.ids['review-message'].textContent.includes('Finalize each parameter first'));
   }
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS);
   assert.equal(puts(app).length, names.length);
-  pick(FIRST_KEYS[0]); assert.equal(reviewedBox().checked, true);
-  reviewedBox().checked = false; reviewedBox().onchange(); await sleep(20);
+  // a chip selects its parameter
+  chips()[0].onclick(); assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
+  assert.deepEqual(chipState().map(c => c[2]), names.map((n, j) => j === 0));
+  chips()[2].onclick(); assert.equal(app.ids.parameter.value, FIRST_KEYS[2]);
+  assert.equal(app.get('reviewedKey()'), FIRST_KEYS[2]);
+  // Reopen removes the key and saves
+  pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Reopen this parameter');
+  fpBtn().onclick(); await sleep(20);
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
+  assert.equal(fpBtn().textContent, 'Finalize this parameter');
   assert.equal(optTexts()[0], names[0]);
+  assert.equal(chips()[0].classes.has('done'), false);
   assert.equal(app.ids.finalize.disabled, true);
-  // reopening restores the saved ticks
+  assert(app.ids['review-message'].textContent.endsWith('Finalize each parameter first: ' + names[0] + '.'));
+  // reopening the submission restores the saved state
   state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
-  assert.deepEqual(optTexts(), names.map((n, j) => j === 0 ? n + ' \u2713' : n));
-  assert.equal(reviewedBox().checked, true);
-  pick(FIRST_KEYS[1]); assert.equal(reviewedBox().checked, false);
+  assert.deepEqual(optTexts(), names.map((n, j) => j === 0 ? n + ' ✓' : n));
+  assert.equal(fpBtn().textContent, 'Reopen this parameter');
+  assert.deepEqual(chipState().map(c => c[1]), names.map((n, j) => j === 0));
+  pick(FIRST_KEYS[1]); assert.equal(fpBtn().textContent, 'Finalize this parameter');
   assert.equal(app.ids.finalize.disabled, true);
-  ok('parameter select and one Reviewed checkbox gate Finalize buttons, save with the draft and restore');
+  ok('Finalize/Reopen this parameter, chips and select gate Finalize this submission, save with the draft and restore');
 
   // server refusal is shown as the message
   state = { review: reviewedReview, postError: { status: 409, json: { error: { code: 'parameters_not_reviewed', message: 'Review every parameter before finalizing: Salinity.' } } } };
@@ -250,22 +269,12 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Draft');
   ok('editing returns to draft');
 
-  // reject needs a note
-  app.ids.notes.value = '  '; app.ids.notes.oninput(); await sleep(750);
-  const before = posts(app).length;
-  app.ids.reject.onclick(); await sleep(30);
-  assert.equal(posts(app).length, before); assert.equal(app.ids['review-message'].textContent, 'Add a note before rejecting.');
-  assert(app.ids['review-message'].classes.has('error'));
-  app.ids.notes.value = 'bad sensor'; app.ids.notes.oninput(); app.ids.reject.onclick(); await sleep(60);
-  assert.equal(posts(app).length, before + 1); assert.deepEqual(posts(app).pop().body, { decision: 'rejected' });
-  assert(/^Rejected\. /.test(app.ids['review-message'].textContent));
-  ok('reject needs a note, sends pending edits first');
-
   // first decision with no saved review sends a draft first
   state = {}; app = await bootOpen(makeRoutes(state));
-  app.ids['finalize-qa'].onclick(); await sleep(60);
+  app.ids.finalize.onclick(); await sleep(60);
   assert.equal(puts(app).length, 1); assert.equal(posts(app).length, 1);
-  assert(/^Finalized\. Needs another QA\. /.test(app.ids['review-message'].textContent));
+  assert.deepEqual(posts(app)[0].body, { decision: 'finalized' });
+  assert(/^Finalized\. /.test(app.ids['review-message'].textContent));
   ok('first decision saves the draft then decides');
 
   // 409 message shown
@@ -353,6 +362,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['parameter-toggle'].textContent, names[0] + ', ' + names[1]);
   const table = () => app.ids['threshold-panel'].children[0];
   assert.equal(app.ids['threshold-panel'].children.length, 1);
+  // compact threshold table: heading row with the unit select, short row labels
+  assert.equal(table().children[0].children[0].textContent, 'Thresholds');
+  assert.deepEqual(table().children[1].children[1].children.map(r => r.children[0].textContent), ['Range min', 'Range max', 'Spike', 'ROC (SD)', 'Min jump', 'Flatline (n)']);
+  assert.equal(table().children[2].children[0].textContent, 'Reset thresholds');
+  assert(!/Threshold table|Rate of change \(SD\)|Flatline \(repeats\)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
+  assert(/<div class="row2">\s*<label[^>]*for="site">[\s\S]*?for="year">/.test(html) && /<div class="row2">\s*<label[^>]*for="status-filter">[\s\S]*?for="submission">/.test(html), 'Site/Year and Status/Submission ID share rows');
+  assert(/@media \(max-width:600px\) \{ \.row2 \{ grid-template-columns:minmax\(0,1fr\)/.test(html), 'rows collapse at phone width');
   // changing the parameter under review keeps the overlay, moves markers, table and the locked checkbox
   const def = (k, f) => app.get(`seriesById('${k}').defaults.range.${f}`);
   app.get(`thresholdsFor('${k0}').range.fail_max = 111; thresholdsFor('${k1}').range.fail_max = 222;`);
@@ -377,8 +393,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const kp = serKey('pressure');
     pick(kp);
     const ps = JSON.parse(JSON.stringify(app.get(`seriesById('${kp}')`)));
-    const select = () => table().children[0].children[1];
-    assert.equal(table().children[0].children[0].textContent, 'Unit');
+    const select = () => table().children[0].children[1].children[1];
+    assert.equal(table().children[0].children[0].textContent, 'Thresholds');
+    assert.equal(table().children[0].children[1].children[0].textContent, 'Unit');
     assert.deepEqual(select().options.map(o => o.value), ps.unit_choices);
     assert.equal(select().options[0].text, 'cmH2O (recorded)'); assert.equal(select().value, 'cmH2O');
     const fails = () => app.get(`(() => { const s = seriesById('${kp}'); const f = QC.run({...s, x: Float64Array.from(s.x, v => v === null ? NaN : v)}, thresholdsFor('${kp}')); return Array.from(QC.worst(f)).filter(v => v === 4).length; })()`);
@@ -435,7 +452,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
     const oddApp = await bootOpen((m, u, b) => (m === 'GET' && /submissions\/\d+$/.test(u)) ? { status: 200, json: { submission: odd, review: reviewedReview } } : makeRoutes({})(m, u, b));
     oddApp.ids.parameter.value = oddApp.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]"); oddApp.ids.parameter.onchange();
-    assert.deepEqual(oddApp.ids['threshold-panel'].children[0].children[0].children[1].options.map(o => o.value), ['dbar', 'cmH2O']);
+    assert.deepEqual(oddApp.ids['threshold-panel'].children[0].children[0].children[1].children[1].options.map(o => o.value), ['dbar', 'cmH2O']);
   }
   ok('unit selector converts thresholds, redraws, labels the axis, saves and restores the unit');
   // the reviewed parameter cannot be dropped from the plot, overlays can
@@ -565,7 +582,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const mroutes = (method, url, body) => (method === 'GET' && /submissions\/\d+$/.test(url))
     ? { status: 200, json: { submission: multi, review: emptyReview } } : makeRoutes(mstate)(method, url, body);
   app = await bootOpen(mroutes);
-  for (const b of ['finalize', 'finalize-qa', 'reject']) assert.equal(app.ids[b].disabled, true, b);
+  assert.equal(app.ids.finalize.disabled, true);
   assert(app.ids['review-message'].textContent.includes('This submission has more than one sensor and cannot be finalized here yet.'));
   app.ids.notes.value = 'draft'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(app.calls.filter(c => c.method === 'PUT').length, 1);   // drafts still save
