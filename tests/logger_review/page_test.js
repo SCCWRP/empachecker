@@ -592,12 +592,30 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(btn('remove-form').hidden, false); assert.equal(btn('remove-open').hidden, true);
   assert.equal(btn('remove-start').value, rng.min); assert.equal(btn('remove-end').value, rng.max);
   for (const id of ['remove-start', 'remove-end']) { assert.equal(btn(id).min, rng.min); assert.equal(btn(id).max, rng.max); }
+  // live cut preview: dashed lines plus band at the field times, no legend entry
+  const prev = () => JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout.shapes'))).filter(s => s.line.dash === 'dash' || s.fillcolor === 'rgba(217,48,37,.10)');
+  const cutLines = () => prev().filter(s => s.type === 'line').map(s => s.x0), bands = () => prev().filter(s => s.type === 'rect');
+  assert.deepEqual(cutLines(), [rng.min + ':00', rng.max + ':00']); assert.equal(bands().length, 1);
+  assert(prev().every(s => s.yref === 'paper' && s.y0 === 0 && s.y1 === 1 && s.xref === 'x'));
+  assert.equal(app.get('plotSpec(plottedEntries()).layout.showlegend'), undefined);
+  const rev0 = app.get('plotSpec(plottedEntries()).layout.xaxis.uirevision');
+  const mid = stampsR0[Math.floor(stampsR0.length / 2)].slice(0, 16);
+  btn('remove-start').value = mid; btn('remove-start').oninput(); await sleep(20);
+  assert.deepEqual(cutLines(), [mid + ':00', rng.max + ':00']); assert.equal(bands()[0].x0, mid + ':00');
+  assert.equal(app.get('plotSpec(plottedEntries()).layout.xaxis.uirevision'), rev0);
+  btn('remove-end').value = ''; btn('remove-end').onchange(); assert.deepEqual(cutLines(), [mid + ':00']); assert.equal(bands().length, 0);
+  btn('remove-end').value = rng.min; btn('remove-end').oninput(); assert.equal(prev().length, 0, 'start after end draws nothing');
+  btn('remove-end').value = '2999-01-01T00:00'; btn('remove-end').oninput(); assert.deepEqual(cutLines(), [mid + ':00'], 'out of range end is dropped');
+  btn('remove-start').value = 'garbage'; btn('remove-start').oninput(); btn('remove-end').value = 'x'; btn('remove-end').oninput(); assert.equal(prev().length, 0);
+  btn('remove-start').value = rng.min; btn('remove-end').value = rng.max; btn('remove-end').oninput();
+  assert.equal(prev().length, 3);
   // Cancel hides, clears and adds nothing
   const nCancel = puts(app).length;
   btn('remove-cancel').onclick(); await sleep(20);
   assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
   assert.equal(btn('remove-start').value, ''); assert.equal(btn('remove-end').value, ''); assert.equal(puts(app).length, nCancel); assert.equal(app.ids['removed-block'].hidden, true);
-  btn('remove-open').onclick();
+  assert.equal(prev().length, 0, 'cancel removes the preview');
+  btn('remove-open').onclick(); assert.equal(prev().length, 3);
   // invalid input shows a message and adds nothing
   const nPut = puts(app).length, stampsR = app.get('allStamps()'), lastR = stampsR[stampsR.length - 1];
   const tryAdd = (x, y) => { btn('remove-start').value = x; btn('remove-end').value = y; btn('remove-add').onclick(); };
@@ -616,7 +634,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // a valid period overlapping the range adds, saves, lists, clears the inputs and the message
   tryAdd(rng.min, lastR.slice(0, 16)); await sleep(20);
   assert.equal(app.ids['remove-message'].hidden, true); assert.equal(btn('remove-start').value, ''); assert.equal(btn('remove-end').value, '');
-  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false); assert.equal(prev().length, 0, 'adding removes the preview');
   assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), [{ start: rng.min + ':00', end: lastR.slice(0, 16) + ':00' }]);
   assert.equal(app.ids['removed-block'].hidden, false); assert.equal(app.ids['period-list'].children.length, 1);
   // the list entry restores
@@ -666,6 +684,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids.submission.value = '1770672364'; await app.get('selectSubmission()');
   const rng2 = app.get('removeRange()');
   assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
+  assert.equal(JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout.shapes'))).filter(s => s.line && s.line.dash).length, 0, 'switching submission removes the preview');
   assert.equal(btn('remove-start').min, rng2.min); assert.equal(btn('remove-end').max, rng2.max); assert.equal(btn('remove-message').hidden, true);
   assert.equal(btn('keep-period').textContent, 'Mark a period as good'); assert.equal(dragmode(), 'zoom'); assert.equal(btn('remove-start').value, '');
   ok('review panel top: switch, period buttons, picking, lists');

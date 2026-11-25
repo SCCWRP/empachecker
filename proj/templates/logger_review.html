@@ -508,9 +508,22 @@ function setRemoveRange() {
     else {$(id).min='';$(id).max='';$(id).removeAttribute('min');$(id).removeAttribute('max');}
   }
 }
+function removePreview() {
+  if ($('remove-form').hidden) return [];
+  const r=removeRange(); if (!r) return [];
+  const lo=fullStamp(r.min),hi=fullStamp(r.max);
+  const pts=['remove-start','remove-end'].map(id=>{const raw=$(id).value,t=raw?fullStamp(raw):'';return t&&validStamp(t)&&t>=lo&&t<=hi?t:null;});
+  if (pts[0]&&pts[1]&&pts[0]>pts[1]) return [];
+  const out=[];
+  if (pts[0]&&pts[1]) out.push({type:'rect',xref:'x',yref:'paper',x0:pts[0],x1:pts[1],y0:0,y1:1,fillcolor:'rgba(217,48,37,.10)',line:{width:0},layer:'below'});
+  for (const at of pts) if (at) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:'#d93025',width:2,dash:'dash'}});
+  return out;
+}
 function hideRemoveForm() {
+  const wasOpen=!$('remove-form').hidden;
   $('remove-form').hidden=true; $('remove-open').hidden=false;
   $('remove-start').value=''; $('remove-end').value=''; message('remove-message','');
+  if (wasOpen) draw();
 }
 function allStamps() {
   return [...new Set(Object.values(currentSubmission().series).flatMap(series=>series.timestamps))].sort();
@@ -993,6 +1006,7 @@ function plotSpec(entries) {
     if (from&&to&&from<=to) layout.shapes.push({type:'rect',xref:'x',yref:'paper',x0:from,x1:to,y0:0,y1:1,fillcolor:fill,line:{width:0},layer:'below'});
     for (const at of [from,to]) if (at) layout.shapes.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:line,width:1.5}});
   }
+  layout.shapes.push(...removePreview());
   layout.xaxis={type:'date',anchor:'y',domain:[0,1],showgrid:false,zeroline:false,automargin:true,title:timeTitle,uirevision:$('submission').value};
   if (defaults.xaxis) {layout.xaxis.range=defaults.xaxis.slice();layout.xaxis.autorange=false;}
   const inside=(list,t)=>list.some(p=>t>=p.start&&t<=p.end);
@@ -1138,7 +1152,9 @@ $('remove-open').onclick=()=>{
   setRemoveRange(); message('remove-message','');
   $('remove-start').value=r.min; $('remove-end').value=r.max;
   $('remove-form').hidden=false; $('remove-open').hidden=true;
+  draw();
 };
+for (const id of ['remove-start','remove-end']) {$(id).oninput=draw;$(id).onchange=draw;}
 $('remove-cancel').onclick=hideRemoveForm;
 $('remove-add').onclick=()=>{
   if (!loadedSubmission) return;
