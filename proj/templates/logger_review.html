@@ -85,7 +85,6 @@
   .plot-instruction { margin:0; padding:4px 4px 0; color:var(--ink-light); font-size:14px; line-height:1.3; font-weight:400; }
   .plot-instruction .header-label { font-weight:500; }
   .plot-area { position:relative; min-width:0; min-height:0; }
-  .snackbar { position:absolute; z-index:5; top:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); padding:10px 16px; border-radius:4px; background:#323232; color:#fff; font-size:.875rem; line-height:1.3; box-shadow:0 3px 5px -1px rgba(0,0,0,.2),0 6px 10px rgba(0,0,0,.14); pointer-events:none; }
   .plot-header { min-width:0; padding:8px 4px 0; overflow-wrap:anywhere; }
   .plot-picker { max-width:320px; margin-top:8px; }
   .plot-title { color:var(--ink); font-size:16px; font-weight:400; line-height:1.4; }
@@ -101,11 +100,7 @@
   .switch:focus-visible { outline:3px solid var(--blue); outline-offset:2px; box-shadow:none; }
   .period-list-block { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .period-block,.period-fields { display:flex; flex-direction:column; gap:8px; min-width:0; }
-  .period-line { margin:0; min-height:1.3em; color:var(--ink); font-size:.875rem; line-height:1.3; font-weight:400; }
-  .period-line .period-label { font-weight:500; }
   .period-buttons { display:flex; flex-wrap:wrap; gap:6px; }
-  .period-picks { display:flex; flex-direction:column; gap:6px; }
-  .period-picks button { width:100%; }
   .period-list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; gap:6px; }
   .period-list li { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--ink); font-size:.875rem; line-height:1.3; }
   .period-list li span { min-width:0; overflow-wrap:anywhere; }
@@ -183,7 +178,7 @@
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good still works by dragging across the plot.</li>
+      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). Dragging on the plot only zooms.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
     </ul>
@@ -227,7 +222,6 @@
       </div>
       <div class="plot-area">
         <div id="plot"></div>
-        <div id="plot-popup" class="snackbar" role="status" hidden></div>
         <div id="plot-loading" class="plot-loading" role="status" aria-live="polite" hidden><span class="loading-spinner" aria-hidden="true"></span><span id="plot-loading-text"></span></div>
       </div>
       <p id="plot-empty" class="message plot-empty" role="status" hidden>Choose a submission to see the plot.</p>
@@ -257,16 +251,17 @@
           </div>
           <p id="remove-message" class="message error" role="alert" hidden></p>
         </div>
-        <div class="period-picks" role="group" aria-labelledby="periods-label">
-          <button id="keep-period" type="button" aria-pressed="false">Mark a period as good</button>
-        </div>
-        <div id="period-fields" class="period-fields" hidden>
-          <p class="period-line"><span id="period-start-label" class="period-label"></span> <span id="period-start-text"></span></p>
-          <p class="period-line"><span id="period-end-label" class="period-label"></span> <span id="period-end-text"></span></p>
-          <div class="period-buttons">
-            <button id="period-confirm" type="button" hidden>Remove points</button>
-            <button id="period-undo" type="button" hidden>Undo</button>
+        <button id="keep-open" type="button">Mark a period as good</button>
+        <div id="keep-form" class="period-fields" hidden>
+          <div class="row2">
+            <label class="selector-label" for="keep-start">Start good <input id="keep-start" type="datetime-local" step="60"></label>
+            <label class="selector-label" for="keep-end">End good <input id="keep-end" type="datetime-local" step="60"></label>
           </div>
+          <div class="period-buttons">
+            <button id="keep-add" type="button">Mark this period as good</button>
+            <button id="keep-cancel" type="button">Cancel</button>
+          </div>
+          <p id="keep-message" class="message error" role="alert" hidden></p>
         </div>
       </div>
       <div id="removed-block" class="period-list-block" hidden>
@@ -339,14 +334,10 @@ const NOTES_DELAY = 600;
 const fullStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v||'') ? v+':00' : (v||'');
 const validStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(fullStamp(v));
 const PERIODS = {
-  remove:{block:'removed-block',list:'period-list',prop:'removedPeriods'},
-  keep:{on:'keep-period',pick:'Mark a period as good',confirm:'Mark as good',verb:'Marking',block:'kept-block',list:'keep-list',prop:'keptPeriods',popup:'Drag across the plot to choose the period to mark as good'}
+  remove:{pre:'remove',block:'removed-block',list:'period-list',prop:'removedPeriods',line:'#d93025',fill:'rgba(217,48,37,.10)',none:'This submission has no readings to remove.'},
+  keep:{pre:'keep',block:'kept-block',list:'keep-list',prop:'keptPeriods',line:'#188038',fill:'rgba(24,128,56,.10)',none:'This submission has no readings to mark.'}
 };
-const periodUi = {};
-const periodState = kind => {
-  const ui=periodUi[$('submission').value] || (periodUi[$('submission').value] = {});
-  return ui[kind] || (ui[kind] = {on:false,start:'',end:''});
-};
+const periodIds = kind => ['start','end'].map(x=>PERIODS[kind].pre+'-'+x);
 const cleanPeriods = list => Array.isArray(list)?list.filter(p=>p&&validStamp(p.start)&&validStamp(p.end)).map(p=>({start:fullStamp(p.start),end:fullStamp(p.end)})):[];
 function message(id,text,error=false) {
   const box=$(id); box.textContent=text; box.hidden=!text; box.classList.toggle('error',error);
@@ -479,51 +470,68 @@ function stampText(v) {
   if (!p||!t) return v;
   return MONTHS[p.m]+' '+p.d+', '+p.y+' '+t[1]+':'+t[2]+(t[3]&&t[3]!=='00'?':'+t[3]:'');
 }
-function periodValid(kind) {
-  const ps=periodState(kind),a=fullStamp(ps.start),b=fullStamp(ps.end);
-  return validStamp(a)&&validStamp(b)&&a<=b;
-}
-function clearSelection(kind) { const ps=periodState(kind); ps.start=''; ps.end=''; }
 let selectionRev=0;
-const activeKind = () => Object.keys(PERIODS).find(k=>periodState(k).on);
-function normalizeStamp(value) {
-  if (typeof value!=='string') return null;
-  const v=value.trim().replace(' ','T');
-  return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00':(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(v)?v:null);
-}
 function minuteStamp(stamp,up) {
   const base=stamp.slice(0,16);
   if (!up||/^.{16}(:00(\.0+)?)?$/.test(stamp)) return base;
   const d=new Date(base+':00Z'); d.setUTCMinutes(d.getUTCMinutes()+1);
   return d.toISOString().slice(0,16);
 }
-function removeRange() {
+function periodRange() {
   const stamps=$('submission').value&&D.submissions[$('submission').value]?allStamps().filter(validStamp):[];
   return stamps.length?{min:minuteStamp(stamps[0],false),max:minuteStamp(stamps[stamps.length-1],true)}:null;
 }
-function setRemoveRange() {
-  const r=removeRange();
-  for (const id of ['remove-start','remove-end']) {
+function setPeriodRange() {
+  const r=periodRange();
+  for (const id of Object.keys(PERIODS).flatMap(periodIds)) {
     if (r) {$(id).min=r.min;$(id).max=r.max;$(id).setAttribute('min',r.min);$(id).setAttribute('max',r.max);}
     else {$(id).min='';$(id).max='';$(id).removeAttribute('min');$(id).removeAttribute('max');}
   }
 }
-function removePreview() {
-  if ($('remove-form').hidden) return [];
-  const r=removeRange(); if (!r) return [];
+function periodPreview() {
+  const out=[],r=periodRange(); if (!r) return out;
   const lo=fullStamp(r.min),hi=fullStamp(r.max);
-  const pts=['remove-start','remove-end'].map(id=>{const raw=$(id).value,t=raw?fullStamp(raw):'';return t&&validStamp(t)&&t>=lo&&t<=hi?t:null;});
-  if (pts[0]&&pts[1]&&pts[0]>pts[1]) return [];
-  const out=[];
-  if (pts[0]&&pts[1]) out.push({type:'rect',xref:'x',yref:'paper',x0:pts[0],x1:pts[1],y0:0,y1:1,fillcolor:'rgba(217,48,37,.10)',line:{width:0},layer:'below'});
-  for (const at of pts) if (at) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:'#d93025',width:2,dash:'dash'}});
+  for (const kind of Object.keys(PERIODS)) {
+    const cfg=PERIODS[kind]; if ($(cfg.pre+'-form').hidden) continue;
+    const pts=periodIds(kind).map(id=>{const raw=$(id).value,t=raw?fullStamp(raw):'';return t&&validStamp(t)&&t>=lo&&t<=hi?t:null;});
+    if (pts[0]&&pts[1]&&pts[0]>pts[1]) continue;
+    if (pts[0]&&pts[1]) out.push({type:'rect',xref:'x',yref:'paper',x0:pts[0],x1:pts[1],y0:0,y1:1,fillcolor:cfg.fill,line:{width:0},layer:'below'});
+    for (const at of pts) if (at) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:cfg.line,width:2,dash:'dash'}});
+  }
   return out;
 }
-function hideRemoveForm() {
-  const wasOpen=!$('remove-form').hidden;
-  $('remove-form').hidden=true; $('remove-open').hidden=false;
-  $('remove-start').value=''; $('remove-end').value=''; message('remove-message','');
-  if (wasOpen) draw();
+function hidePeriodForm(kind,redraw=true) {
+  const pre=PERIODS[kind].pre,wasOpen=!$(pre+'-form').hidden;
+  $(pre+'-form').hidden=true; $(pre+'-open').hidden=false;
+  for (const id of periodIds(kind)) $(id).value='';
+  message(pre+'-message','');
+  if (wasOpen&&redraw) draw();
+}
+function openPeriodForm(kind) {
+  if (!loadedSubmission) return;
+  const r=periodRange(); if (!r) return;
+  for (const other of Object.keys(PERIODS)) if (other!==kind) hidePeriodForm(other,false);
+  const pre=PERIODS[kind].pre;
+  setPeriodRange(); message(pre+'-message','');
+  $(pre+'-start').value=r.min; $(pre+'-end').value=r.max;
+  $(pre+'-form').hidden=false; $(pre+'-open').hidden=true;
+  draw();
+}
+function addPeriod(kind) {
+  if (!loadedSubmission) return;
+  const cfg=PERIODS[kind],pre=cfg.pre;
+  const raw=periodIds(kind).map(id=>$(id).value),a=fullStamp(raw[0]),b=fullStamp(raw[1]),r=periodRange();
+  let problem='';
+  if (!raw[0]||!raw[1]) problem='Enter both a start and an end time.';
+  else if (!validStamp(a)||!validStamp(b)) problem='Enter the start and end as valid date and time values.';
+  else if (a>b) problem='The start cannot be after the end.';
+  else if (!r) problem=cfg.none;
+  else if (a<fullStamp(r.min)||b>fullStamp(r.max)||a>fullStamp(r.max)||b<fullStamp(r.min)) problem='Times must be within '+stampText(r.min)+' and '+stampText(r.max)+'.';
+  message(pre+'-message',problem,!!problem);
+  if (problem) return;
+  saveRemoval(r=>{r[cfg.prop].push({start:a,end:b});});
+  hidePeriodForm(kind,false);
+  renderRemoval();draw();
 }
 function allStamps() {
   return [...new Set(Object.values(currentSubmission().series).flatMap(series=>series.timestamps))].sort();
@@ -536,45 +544,8 @@ function handlePlotDoubleClick() {
     return plotDiv?Plotly.relayout(plotDiv,update):undefined;
   });
 }
-function handlePlotSelected(event) {
-  if (loading) return;
-  selectionRev++;
-  const kind=activeKind(),range=event&&event.range&&event.range.x;
-  if (kind&&Array.isArray(range)&&range.length===2) {
-    const a=normalizeStamp(range[0]),b=normalizeStamp(range[1]);
-    if (a&&b) {
-      const [low,high]=a<=b?[a,b]:[b,a],stamps=allStamps();
-      const start=stamps.find(t=>t>=low),end=stamps.filter(t=>t<=high).pop();
-      if (start&&end&&start<=end) {
-        const ps=periodState(kind); ps.start=start; ps.end=end; renderPeriods(kind);
-      }
-    }
-  }
-  draw();
-}
-function renderPopup() {
-  const kind=activeKind(),show=!!kind&&!periodValid(kind),box=$('plot-popup');
-  box.textContent=show?PERIODS[kind].popup:''; box.hidden=!show;
-}
-function renderPreview() {
-  const kind=activeKind(),fields=$('period-fields');
-  fields.hidden=!kind;
-  if (!kind) return;
-  const ps=periodState(kind),complete=periodValid(kind);
-  const verb=PERIODS[kind].verb;
-  $('period-start-label').textContent='Start '+verb+':'; $('period-end-label').textContent='End '+verb+':';
-  $('period-start-text').textContent=ps.start?stampText(ps.start):''; $('period-end-text').textContent=ps.end?stampText(ps.end):'';
-  $('period-confirm').textContent=PERIODS[kind].confirm;
-  $('period-confirm').hidden=!complete;
-  $('period-undo').hidden=!complete;
-}
 function renderPeriods(kind) {
-  const cfg=PERIODS[kind],id=$('submission').value,review=readReview(id),ps=periodState(kind);
-  if (cfg.on) {
-    $(cfg.on).textContent=ps.on?'Cancel':cfg.pick;
-    $(cfg.on).setAttribute('aria-pressed',String(ps.on));
-    $(cfg.on).hidden=!ps.on&&!!activeKind();
-  }
+  const cfg=PERIODS[kind],id=$('submission').value,review=readReview(id);
   const entries=review[cfg.prop];
   $(cfg.block).hidden=!entries.length;
   const list=$(cfg.list); list.replaceChildren();
@@ -586,11 +557,10 @@ function renderPeriods(kind) {
     restore.onclick=()=>{saveRemoval(r=>{r[cfg.prop].splice(index,1);});renderRemoval();draw();};
     item.appendChild(text); item.appendChild(restore); list.appendChild(item);
   }
-  renderPreview(); renderPopup();
 }
 function renderRemoval() {
   $('remove-fails').checked=!!readReview($('submission').value).removeFails;
-  renderPeriods('remove'); renderPeriods('keep'); renderPopup();
+  renderPeriods('remove'); renderPeriods('keep');
 }
 async function finalize(status) {
   const id=loadedSubmission;
@@ -844,9 +814,8 @@ function titleNodes(sub) {
 }
 function renderHeader() { $('plot-title').replaceChildren(...titleNodes(currentSubmission())); }
 function showSubmission() {
-  for (const ui of Object.values(periodUi)) for (const state of Object.values(ui)) {state.on=false;state.start='';state.end='';}
   message('app-message',''); message('review-message','');closeParameterOptions();
-  setRemoveRange(); hideRemoveForm();
+  setPeriodRange(); for (const kind of Object.keys(PERIODS)) hidePeriodForm(kind);
   const id=$('submission').value;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
@@ -883,7 +852,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-period','period-confirm','period-undo','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1026,7 +995,7 @@ function plotSpec(entries) {
   const layout={
     font:{family:'Roboto, system-ui, sans-serif',color:'#202124',size:12},
     margin:{l:AXIS_SLOT*Math.ceil(n/2),r:n>1?AXIS_SLOT*Math.floor(n/2):12,t:20,b:140},
-    paper_bgcolor:'#fff',plot_bgcolor:'#fff',hovermode:'closest',dragmode:activeKind()?'select':'zoom',selections:[],selectionrevision:selectionRev,
+    paper_bgcolor:'#fff',plot_bgcolor:'#fff',hovermode:'closest',dragmode:'zoom',
     legend:{orientation:'h',x:.5,xanchor:'center',y:-.22,yanchor:'top',borderwidth:0,groupclick:'togglegroup',itemwidth:40,font:{size:14}},
     uirevision:$('submission').value,autosize:true
   };
@@ -1037,15 +1006,8 @@ function plotSpec(entries) {
   const stamps=entries.flatMap(([,s])=>s.timestamps).filter(Boolean);
   const defaults={xaxis:stamps.length?[stamps.reduce((a,b)=>b<a?b:a),stamps.reduce((a,b)=>b>a?b:a)]:null};
   const review=readReview($('submission').value);
-  if (activeKind()) layout.selectdirection='h';
   layout.shapes=[];
-  for (const [kind,line,fill] of [['remove','#d93025','rgba(217,48,37,.12)'],['keep','#188038','rgba(24,128,56,.14)']]) {
-    const ps=periodState(kind);
-    const from=ps.on&&validStamp(ps.start)?fullStamp(ps.start):null,to=ps.on&&validStamp(ps.end)?fullStamp(ps.end):null;
-    if (from&&to&&from<=to) layout.shapes.push({type:'rect',xref:'x',yref:'paper',x0:from,x1:to,y0:0,y1:1,fillcolor:fill,line:{width:0},layer:'below'});
-    for (const at of [from,to]) if (at) layout.shapes.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:line,width:1.5}});
-  }
-  layout.shapes.push(...removePreview());
+  layout.shapes.push(...periodPreview());
   layout.xaxis={type:'date',anchor:'y',domain:[0,1],showgrid:false,zeroline:false,automargin:true,title:timeTitle,uirevision:$('submission').value};
   if (defaults.xaxis) {layout.xaxis.range=defaults.xaxis.slice();layout.xaxis.autorange=false;}
   const inside=(list,t)=>list.some(p=>t>=p.start&&t<=p.end);
@@ -1127,13 +1089,13 @@ function renderPlot() {
   $('plot').appendChild(child);
   plotDiv=child;
   return Promise.resolve(Plotly.newPlot(child,traces,layout,PLOT_CONFIG)).then(()=>{
-    if (typeof child.on==='function') {child.on('plotly_selected',handlePlotSelected);child.on('plotly_doubleclick',handlePlotDoubleClick);}
+    if (typeof child.on==='function') {child.on('plotly_doubleclick',handlePlotDoubleClick);}
     lastSig=sig;lastSub=sub;
   });
 }
 function draw() {
   const n=plottedEntries().length;
-  $('plot').hidden=!n;$('plot-empty').hidden=!!n;$('plot-instruction').hidden=!n||!!activeKind();
+  $('plot').hidden=!n;$('plot-empty').hidden=!!n;$('plot-instruction').hidden=!n;
   const seq=++drawSeq;
   enqueue(()=>seq===drawSeq?renderPlot():undefined);
 }
@@ -1169,49 +1131,12 @@ $('notes').oninput=saveNotes;
 setReviewBusy(true);
 $('remove-fails').onchange=()=>{const on=$('remove-fails').checked;saveRemoval(r=>{r.removeFails=on;});draw();};
 for (const kind of Object.keys(PERIODS)) {
-  const cfg=PERIODS[kind];
-  if (!cfg.on) continue;
-  $(cfg.on).onclick=()=>{
-    const on=!periodState(kind).on;
-    periodState(kind).on=on; clearSelection(kind);
-    if (on) for (const other of Object.keys(PERIODS)) if (other!==kind) {periodState(other).on=false;clearSelection(other);}
-    renderRemoval();draw();
-  };
+  const pre=PERIODS[kind].pre;
+  $(pre+'-open').onclick=()=>openPeriodForm(kind);
+  for (const id of periodIds(kind)) {$(id).oninput=draw;$(id).onchange=draw;}
+  $(pre+'-cancel').onclick=()=>hidePeriodForm(kind);
+  $(pre+'-add').onclick=()=>addPeriod(kind);
 }
-$('period-undo').onclick=()=>{const kind=activeKind();if(!kind)return;clearSelection(kind);renderRemoval();draw();};
-$('period-confirm').onclick=()=>{
-  const kind=activeKind();
-  if (!kind||!periodValid(kind)) return;
-  const cfg=PERIODS[kind],ps=periodState(kind),period={start:fullStamp(ps.start),end:fullStamp(ps.end)};
-  saveRemoval(r=>{r[cfg.prop].push(period);});
-  clearSelection(kind); ps.on=false;
-  renderRemoval();draw();
-};
-$('remove-open').onclick=()=>{
-  if (!loadedSubmission) return;
-  const r=removeRange(); if (!r) return;
-  setRemoveRange(); message('remove-message','');
-  $('remove-start').value=r.min; $('remove-end').value=r.max;
-  $('remove-form').hidden=false; $('remove-open').hidden=true;
-  draw();
-};
-for (const id of ['remove-start','remove-end']) {$(id).oninput=draw;$(id).onchange=draw;}
-$('remove-cancel').onclick=hideRemoveForm;
-$('remove-add').onclick=()=>{
-  if (!loadedSubmission) return;
-  const raw=[$('remove-start').value,$('remove-end').value],a=fullStamp(raw[0]),b=fullStamp(raw[1]),r=removeRange();
-  let problem='';
-  if (!raw[0]||!raw[1]) problem='Enter both a start and an end time.';
-  else if (!validStamp(a)||!validStamp(b)) problem='Enter the start and end as valid date and time values.';
-  else if (a>b) problem='The start cannot be after the end.';
-  else if (!r) problem='This submission has no readings to remove.';
-  else if (a<fullStamp(r.min)||b>fullStamp(r.max)||a>fullStamp(r.max)||b<fullStamp(r.min)) problem='Times must be within '+stampText(r.min)+' and '+stampText(r.max)+'.';
-  message('remove-message',problem,!!problem);
-  if (problem) return;
-  saveRemoval(r=>{r.removedPeriods.push({start:a,end:b});});
-  hideRemoveForm();
-  renderRemoval();draw();
-};
 $('finalize').onclick=()=>finalize('finalized');
 function setDrawer(drawer) {
   $('workspace').dataset.drawer=drawer;

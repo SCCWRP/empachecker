@@ -94,7 +94,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
 
   // The plot loader disables every control except Sign out and Instructions, then restores each one exactly.
   {
-    const STATIC = ['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-period','period-confirm','period-undo','notes','finalize-parameter','finalize'];
+    const STATIC = ['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
     const st = { statuses: {}, labels: {} };
     const hold = {};
     const routes = makeRoutes(st);
@@ -104,7 +104,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert(dyn().length > 6, 'dynamic controls exist (tests, thresholds, plot parameters)');
     assert.equal(a.ids['plot-loading'].hidden, true);
     // a control that was already disabled stays disabled afterwards, and the others are enabled again
-    a.ids['remove-open'].disabled = false; a.ids['period-confirm'].disabled = true; a.ids.notes.disabled = false;
+    a.ids['remove-open'].disabled = false; a.ids['keep-add'].disabled = true; a.ids.notes.disabled = false;
     const reviewParam = a.get('reviewedKey()');
     const dynBefore = dyn().map(c => [c, c.disabled]);
     dynBefore[0][0].disabled = true; dynBefore[0][1] = true;
@@ -122,10 +122,8 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(a.ids['sign-out'].disabled, false);
     assert.equal(a.ids['instructions-toggle'].disabled, false);
     assert.equal(a.ids['app-message'].textContent, '');
-    // plot clicks and drags are ignored
-    const before = a.get('selectionRev');
-    a.get('handlePlotSelected({range:{x:[1,2]}})'); a.get('handlePlotDoubleClick()');
-    assert.equal(a.get('selectionRev'), before);
+    // double-click reset is ignored while loading
+    a.get('handlePlotDoubleClick()');
     release(); await pending; await sleep(10);
     assert.equal(a.ids['plot-loading'].hidden, true);
     assert.equal(a.ids['plot-card'].attrs['aria-busy'], 'false');
@@ -358,7 +356,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // period via the typed inputs and the Remove this period button
   const stamps0 = app.get('allStamps()'), p0 = stamps0[0].slice(0, 16) + ':00', p1 = stamps0[stamps0.length - 1].slice(0, 16) + ':00';
   app.ids['remove-open'].onclick();
-  assert.equal(app.ids['remove-start'].value, p0.slice(0, 16)); assert.equal(app.ids['remove-end'].value, app.get('removeRange().max'));
+  assert.equal(app.ids['remove-start'].value, p0.slice(0, 16)); assert.equal(app.ids['remove-end'].value, app.get('periodRange().max'));
   app.ids['remove-add'].onclick(); await sleep(20);
   assert.equal(app.ids['remove-start'].value, ''); assert.equal(app.ids['remove-end'].value, ''); assert.equal(app.ids['remove-form'].hidden, true);
   assert.equal(puts(app).length, 3);
@@ -707,7 +705,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(!app.calls.some(c => /reviewChoice|selections|testChoice/.test(JSON.stringify(c.body || {}))));
   ok('Parameter select drives tests, thresholds and unit; plot picker adds overlays');
   // Review Panel top: switch, two period buttons, lists
-  assert(!/id="remove-period"[^>]*type="checkbox"|id="keep-period"[^>]*type="checkbox"/.test(html));
+  assert(!/id="remove-period"[^>]*type="checkbox"|id="keep-open"[^>]*type="checkbox"/.test(html));
   assert(/<input id="remove-fails" class="switch" type="checkbox" role="switch">/.test(html));
   assert(/\.switch\s*\{[^}]*appearance:none/.test(html) && /\.switch:checked/.test(html) && /\.switch:focus-visible/.test(html));
   assert(/<label class="switch-row" for="remove-fails"><span>Remove failing points<\/span>/.test(html));
@@ -725,11 +723,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/<input id="remove-start" type="datetime-local" step="60">/.test(html) && /<input id="remove-end" type="datetime-local" step="60">/.test(html));
   assert(/Start cutting <input/.test(html) && /End cutting <input/.test(html) && />Remove this period<\/button>/.test(html));
   assert(!/Start Cutting:|End Cutting:/.test(html));
-  assert.equal(app.ids['period-fields'].hidden, true);
   assert(/<button id="remove-open" type="button">Remove a period<\/button>/.test(html) && />Cancel<\/button>/.test(html));
   // hidden by default; the button reveals the inputs prefilled with the series start and end, min and max set
   assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
-  const rng = app.get('removeRange()'), stampsR0 = app.get('allStamps()');
+  const rng = app.get('periodRange()'), stampsR0 = app.get('allStamps()');
   assert.equal(rng.min, stampsR0[0].slice(0, 16)); assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(rng.max)); assert(rng.max >= stampsR0[stampsR0.length - 1].slice(0, 16));
   assert.equal(app.get("minuteStamp('2024-04-01T10:00:30',true)"), '2024-04-01T10:01'); assert.equal(app.get("minuteStamp('2024-04-01T10:00:00',true)"), '2024-04-01T10:00'); assert.equal(app.get("minuteStamp('2024-04-01T23:59:30',true)"), '2024-04-02T00:00');
   btn('remove-open').onclick();
@@ -784,53 +781,78 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // the list entry restores
   app.ids['period-list'].children[0].children[1].onclick(); await sleep(20);
   assert.equal(app.ids['removed-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), []);
-  // dragging on the plot no longer creates a removal period
-  app.get("handlePlotSelected({range:{x:['2024-04-03 01:00:00','2024-04-03 02:00:00']}})");
-  assert.deepEqual(JSON.parse(JSON.stringify(app.get("readReview(loadedSubmission).removedPeriods"))), []);
-  assert.equal(dragmode(), 'zoom'); assert.equal(app.ids['period-fields'].hidden, true);
-  // switching kinds cancels the first
-  btn('keep-period').onclick();
-  assert.equal(btn('keep-period').textContent, 'Cancel');
-  assert.equal(app.ids['plot-popup'].textContent, 'Drag across the plot to choose the period to mark as good');
-  // cancel
-  btn('keep-period').onclick();
-  assert.equal(btn('keep-period').textContent, 'Mark a period as good'); assert.equal(dragmode(), 'zoom');
-  assert.equal(btn('keep-period').hidden, false);
-  assert.equal(app.ids['plot-popup'].hidden, true); assert.equal(app.ids['period-fields'].hidden, true);
-  // a selection shows the preview with the right confirm text, Undo keeps picking
-  btn('keep-period').onclick();
-  app.get("const ks=periodState('keep'); ks.start='2024-04-02T10:00:00'; ks.end='2024-04-02T12:15:00'; renderRemoval();");
-  assert.equal(app.ids['period-start-label'].textContent, 'Start Marking:'); assert.equal(app.ids['period-end-label'].textContent, 'End Marking:');
-  assert.equal(app.ids['period-start-text'].textContent, 'Apr 2, 2024 10:00');
-  assert.equal(app.ids['period-end-text'].textContent, 'Apr 2, 2024 12:15');
-  assert.equal(btn('period-confirm').textContent, 'Mark as good'); assert.equal(btn('period-confirm').hidden, false);
-  btn('period-undo').onclick();
-  assert.equal(btn('keep-period').textContent, 'Cancel'); assert.equal(dragmode(), 'select');
-  assert.equal(btn('period-confirm').hidden, true); assert.equal(app.ids['period-start-text'].textContent, ''); assert.equal(app.ids['period-end-text'].textContent, '');
-  assert.equal(app.ids['period-fields'].hidden, false);
-  // headings only with entries
-  assert.equal(app.ids['removed-block'].hidden, true); assert.equal(app.ids['kept-block'].hidden, true);
-  app.get("ks.start='2024-04-02T10:00:00'; ks.end='2024-04-02T12:15:00'; renderRemoval();");
-  btn('period-confirm').onclick(); await sleep(20);
-  assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.keptPeriods)), [{ start: '2024-04-02T10:00:00', end: '2024-04-02T12:15:00' }]);
-  assert.equal(btn('keep-period').textContent, 'Mark a period as good'); assert.equal(btn('keep-period').attrs['aria-pressed'], 'false');
-  assert.equal(dragmode(), 'zoom'); assert.equal(app.ids['period-fields'].hidden, true);
-  assert.equal(btn('keep-period').hidden, false);
+  assert.equal(dragmode(), 'zoom');
+  // Mark a period as good: same form pattern in green
+  assert(!html.includes('id="plot-popup"') && !html.includes('id="period-confirm"') && !html.includes('id="period-undo"') && !html.includes('Remove points') && !html.includes('Drag across the plot'));
+  assert(/<button id="keep-open" type="button">Mark a period as good<\/button>/.test(html) && /Start good <input id="keep-start" type="datetime-local" step="60">/.test(html) && /End good <input id="keep-end" type="datetime-local" step="60">/.test(html) && />Mark this period as good<\/button>/.test(html));
+  assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false);
+  assert.equal(app.ids['kept-block'].hidden, true);
+  btn('keep-open').onclick();
+  assert.equal(btn('keep-form').hidden, false); assert.equal(btn('keep-open').hidden, true);
+  assert.equal(btn('keep-start').value, rng.min); assert.equal(btn('keep-end').value, rng.max);
+  for (const id of ['keep-start', 'keep-end']) { assert.equal(btn(id).min, rng.min); assert.equal(btn(id).max, rng.max); }
+  const gprev = () => JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout.shapes'))).filter(s => s.line.dash === 'dash' || s.fillcolor === 'rgba(24,128,56,.10)');
+  const gLines = () => gprev().filter(s => s.type === 'line'), gBands = () => gprev().filter(s => s.type === 'rect');
+  assert.deepEqual(gLines().map(s => s.x0), [rng.min + ':00', rng.max + ':00']); assert.equal(gBands().length, 1);
+  assert(gLines().every(s => s.line.color === '#188038' && s.line.dash === 'dash') && gBands()[0].fillcolor === 'rgba(24,128,56,.10)');
+  btn('keep-start').value = mid; btn('keep-start').oninput(); await sleep(20);
+  assert.deepEqual(gLines().map(s => s.x0), [mid + ':00', rng.max + ':00']); assert.equal(gBands()[0].x0, mid + ':00');
+  btn('keep-end').value = ''; btn('keep-end').onchange(); assert.equal(gLines().length, 1); assert.equal(gBands().length, 0);
+  btn('keep-end').value = rng.min; btn('keep-end').oninput(); assert.equal(gprev().length, 0, 'start after end draws nothing');
+  btn('keep-end').value = '2999-01-01T00:00'; btn('keep-end').oninput(); assert.equal(gLines().length, 1, 'out of range end is dropped');
+  btn('keep-start').value = rng.min; btn('keep-end').value = rng.max; btn('keep-end').oninput(); assert.equal(gprev().length, 3);
+  // only one form at a time: opening the other closes this one and its preview
+  btn('remove-open').onclick();
+  assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false); assert.equal(btn('keep-start').value, '');
+  assert.equal(btn('remove-form').hidden, false); assert.equal(gprev().filter(s => s.line.color === '#188038' || s.fillcolor === 'rgba(24,128,56,.10)').length, 0);
+  assert.equal(prev().length, 3);
+  btn('keep-open').onclick();
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false); assert.equal(btn('remove-start').value, '');
+  assert.equal(btn('keep-form').hidden, false); assert.equal(prev().filter(s => s.line.color === '#d93025' || s.fillcolor === 'rgba(217,48,37,.10)').length, 0);
+  // Cancel hides, clears and adds nothing
+  const nKCancel = puts(app).length;
+  btn('keep-cancel').onclick(); await sleep(20);
+  assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false);
+  assert.equal(btn('keep-start').value, ''); assert.equal(btn('keep-end').value, ''); assert.equal(puts(app).length, nKCancel); assert.equal(app.ids['kept-block'].hidden, true);
+  assert.equal(gprev().length, 0, 'cancel removes the preview');
+  btn('keep-open').onclick();
+  // validation messages
+  const tryKeep = (x, y) => { btn('keep-start').value = x; btn('keep-end').value = y; btn('keep-add').onclick(); };
+  const kmsg = () => app.ids['keep-message'];
+  tryKeep('', '2024-04-01T01:00'); assert.equal(kmsg().textContent, 'Enter both a start and an end time.'); assert.equal(kmsg().hidden, false); assert.equal(kmsg().classes.has('error'), true);
+  tryKeep('2024-04-01T02:00', '2024-04-01T01:00'); assert.equal(kmsg().textContent, 'The start cannot be after the end.');
+  tryKeep('not a time', '2024-04-01T01:00'); assert.equal(kmsg().textContent, 'Enter the start and end as valid date and time values.');
+  tryKeep('1990-01-01T00:00', '1990-01-02T00:00'); assert.equal(kmsg().textContent, rangeMsg);
+  tryKeep('2999-01-01T00:00', '2999-01-02T00:00'); assert.equal(kmsg().textContent, rangeMsg);
+  tryKeep(rng.min, '2999-01-01T00:00'); assert.equal(kmsg().textContent, rangeMsg);
+  assert.equal(btn('keep-form').hidden, false);
+  await sleep(20);
+  assert.equal(puts(app).length, nKCancel); assert.equal(app.ids['kept-block'].hidden, true);
+  // a valid period adds to keptPeriods, saves, lists, hides the form
+  tryKeep('2025-06-28T10:00', '2025-06-28T12:15'); await sleep(20);
+  assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.keptPeriods)), [{ start: '2025-06-28T10:00:00', end: '2025-06-28T12:15:00' }]);
+  assert.deepEqual(JSON.parse(JSON.stringify(app.get('readReview(loadedSubmission).keptPeriods'))), [{ start: '2025-06-28T10:00:00', end: '2025-06-28T12:15:00' }]);
+  assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false); assert.equal(kmsg().hidden, true);
+  assert.equal(btn('keep-start').value, ''); assert.equal(gprev().length, 0, 'adding removes the preview');
   assert.equal(app.ids['kept-block'].hidden, false); assert.equal(app.ids['removed-block'].hidden, true);
   assert.equal(app.ids['keep-list'].children.length, 1);
-  assert.equal(app.ids['keep-list'].children[0].children[0].textContent, 'Apr 2, 2024 10:00 to Apr 2, 2024 12:15');
+  assert.equal(app.ids['keep-list'].children[0].children[0].textContent, 'Jun 28, 2025 10:00 to Jun 28, 2025 12:15');
+  assert.equal(dragmode(), 'zoom');
+  // drag selection is gone: nothing handles plotly_selected, so dragging never adds periods
+  assert(!html.includes('handlePlotSelected') && !html.includes('plotly_selected') && !html.includes("'select'"));
   // restore
   app.ids['keep-list'].children[0].children[1].onclick(); await sleep(20);
   assert.equal(app.ids['kept-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.keptPeriods)), []);
   assert(!/Start:|End:/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
   // changing submission cancels picking and clears typed removal inputs
-  btn('keep-period').onclick(); btn('remove-open').onclick(); btn('remove-start').value = '2024-04-01T00:00';
+  btn('keep-open').onclick(); btn('keep-start').value = '2024-04-01T00:00'; btn('remove-open').onclick(); btn('remove-start').value = '2024-04-01T00:00'; btn('keep-open').onclick();
   app.ids.submission.value = '1770672364'; await app.get('selectSubmission()');
-  const rng2 = app.get('removeRange()');
+  const rng2 = app.get('periodRange()');
   assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
   assert.equal(JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout.shapes'))).filter(s => s.line && s.line.dash).length, 0, 'switching submission removes the preview');
   assert.equal(btn('remove-start').min, rng2.min); assert.equal(btn('remove-end').max, rng2.max); assert.equal(btn('remove-message').hidden, true);
-  assert.equal(btn('keep-period').textContent, 'Mark a period as good'); assert.equal(dragmode(), 'zoom'); assert.equal(btn('remove-start').value, '');
+  assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false); assert.equal(btn('keep-start').value, ''); assert.equal(btn('keep-message').hidden, true);
+  assert.equal(btn('keep-start').min, rng2.min); assert.equal(btn('keep-end').max, rng2.max); assert.equal(dragmode(), 'zoom'); assert.equal(btn('remove-start').value, '');
   ok('review panel top: switch, period buttons, picking, lists');
   // legend size
   const lg = app.get('plotSpec(plottedEntries()).layout');
