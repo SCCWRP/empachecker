@@ -177,7 +177,7 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose an estuary, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click Finalize this parameter in the Review Panel when you finish it; the button then reads Undo, which makes that parameter yellow again so you can change it. Undo only affects the parameter, not a finalized submission.</li>
+      <li>Choose an estuary, a year and a Submission ID, then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click Finalize this parameter in the Review Panel when you finish it; the button then reads Undo, which makes that parameter yellow again so you can change it. Undo only affects the parameter, not a finalized submission.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
@@ -195,10 +195,7 @@
         <div class="selector-label"><span id="site-dd-label">Estuary</span><div id="site" class="dd"></div></div>
         <div class="selector-label"><span id="year-dd-label">Year</span><div id="year" class="dd"></div></div>
       </div>
-      <div class="row2">
-        <div class="selector-label"><span id="status-filter-dd-label">Status</span><div id="status-filter" class="dd"></div></div>
-        <div class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
-      </div>
+      <div class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
       <div class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
       <div id="test-picker" class="test-picker" hidden>
@@ -331,9 +328,7 @@ const unitFor = id => units[seriesKey(id)] || seriesById(id).unit;
 function thresholdsFor(id) {
   const key=seriesKey(id); return thresholds[key]||(thresholds[key]=clone(currentSubmission().series[id].defaults));
 }
-const STATUS_LABELS = {not_reviewed:'Not reviewed', draft:'Draft', needs_another_qa:'Needs another QA', finalized:'Finalized', rejected:'Rejected'};
 const emptyReview = () => ({notes:'', removeFails:false, removedPeriods:[], keptPeriods:[], reviewedParameters:[], status:'draft', exists:false, decidedAt:null, updatedAt:null});
-const submissionStatus = {};
 const NOTES_DELAY = 600;
 const fullStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v||'') ? v+':00' : (v||'');
 const validStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(fullStamp(v));
@@ -390,9 +385,6 @@ async function api(method, url, body) {
   if (!res.ok) { const e=new Error((data&&data.error&&data.error.message)||('Request failed ('+res.status+').')); e.status=res.status; throw e; }
   return data;
 }
-function setStatusLabel(id,status) {
-  submissionStatus[id]=status;
-}
 function collectThresholds(id) {
   const sub=D.submissions[id], out={};
   if (!sub) return out;
@@ -427,7 +419,6 @@ function sendDraft(id) {
     return api('PUT','/submissions/'+id+'/review',body).then(data=>{
       review.exists=true; review.updatedAt=data.review.updatedDate||null;
       if (!saveTimers[id]) { review.status=data.review.status; review.decidedAt=null; }
-      setStatusLabel(id,'draft');
       delete review._error;
       return true;
     },err=>{ review._error=err.message; return false; });
@@ -577,7 +568,6 @@ async function finalize(status) {
     if (review._error) { message('review-message',reviewStatus(review),true); return; }
     const data=await api('POST','/submissions/'+id+'/decision',{decision:status});
     Object.assign(review,fromServer(data.review)); delete review._error;
-    setStatusLabel(id,review.status);
     if (loadedSubmission===id) message('review-message',reviewStatus(review));
   } catch (err) {
     if (loadedSubmission===id) message('review-message',err.message,true);
@@ -747,7 +737,7 @@ function makeDropdown(host) {
   trigger.disabled=true;
   return host;
 }
-for (const id of ['site','year','status-filter','submission','parameter']) makeDropdown($(id));
+for (const id of ['site','year','submission','parameter']) makeDropdown($(id));
 for (const event of ['click','focusin']) document.addEventListener(event,e=>{
   for (const d of dropdowns) if (d.isOpen()&&!d.contains(e.target)) d.close();
 });
@@ -849,7 +839,6 @@ async function selectSubmission() {
       D.submissions[id]=data.submission;
       reviewCache[id]=fromServer(data.review);
       restoreThresholds(id,reviewCache[id].thresholds);
-      setStatusLabel(id,data.review.exists?data.review.status:'not_reviewed');
     } catch (err) {
       if (token!==loadToken) return;
       setLoading(false);
@@ -865,7 +854,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -889,7 +878,6 @@ function setLoading(on,label) {
   $('plot-card').setAttribute('aria-busy',String(on));
 }
 const siteKey = s => s.siteId||'none';
-const statusOf = s => submissionStatus[s.submissionId]||s.status;
 function fillChoice(select,items,pick) {
   populate(select,items,pick);
   if (items.length) select.value=items.some(([value])=>value===pick)?pick:items[0][0];
@@ -915,8 +903,8 @@ function renderYears() {
   renderSubmissionChoices();
 }
 function renderSubmissionChoices() {
-  const site=$('site').value, year=Number($('year').value), status=$('status-filter').value, open=$('submission').value;
-  const shown=$('year').value?LIST.filter(s=>siteKey(s)===site&&(s.years||[]).includes(year)&&(!status||statusOf(s)===status)):[];
+  const site=$('site').value, year=Number($('year').value), open=$('submission').value;
+  const shown=$('year').value?LIST.filter(s=>siteKey(s)===site&&(s.years||[]).includes(year)):[];
   fillChoice($('submission'),shown.map(s=>[s.submissionId,s.submissionId]),open);
 }
 function afterChoice(render) {
@@ -935,10 +923,7 @@ async function loadSubmissionList() {
       if (items.length>=data.total||!data.items.length) break;
     }
     LIST=items;
-    for (const s of items) submissionStatus[s.submissionId]=s.status;
     if (!items.length) { message('app-message','No submissions available.'); return; }
-    populate($('status-filter'),[['','All'],...Object.entries(STATUS_LABELS)]);
-    $('status-filter').disabled=false;
     renderSites();
     setLoading(true,'Loading submissions');
     last=loadToken+1;
@@ -1115,7 +1100,6 @@ function draw() {
 $('submission').onchange=selectSubmission;
 $('site').onchange=()=>afterChoice(renderYears);
 $('year').onchange=()=>afterChoice(renderSubmissionChoices);
-$('status-filter').onchange=()=>afterChoice(renderSubmissionChoices);
 $('parameter').onchange=()=>{reviewChoice[$('submission').value]=$('parameter').value;syncReview();};
 $('unit-yes').onchange=()=>{ if ($('unit-yes').checked) chooseUnitMode(true); };
 $('unit-no').onchange=()=>{ if ($('unit-no').checked) chooseUnitMode(false); };

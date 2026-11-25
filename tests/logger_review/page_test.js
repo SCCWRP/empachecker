@@ -94,7 +94,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
 
   // The plot loader disables every control except Sign out and Instructions, then restores each one exactly.
   {
-    const STATIC = ['site','year','status-filter','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+    const STATIC = ['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
     const st = { statuses: {}, labels: {} };
     const hold = {};
     const routes = makeRoutes(st);
@@ -156,7 +156,6 @@ const ok = (name) => { passed++; console.log('ok', name); };
     await sleep(50);
     assert.equal(initial.ids['plot-loading'].hidden, true);
     assert.equal(initial.ids.site.disabled, false);
-    assert.equal(initial.ids['status-filter'].disabled, false);
     assert.equal(initial.ids.submission.disabled, false);
     assert.equal(initial.ids.notes.disabled, false);
 
@@ -238,26 +237,17 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids.site.value = 'XX-1'; await app.ids.site.onchange(); await sleep(30);
   assert.deepEqual(vals('year'), ['2024']); assert.deepEqual(texts('submission'), ['1']);
   assert.equal(app.ids.submission.value, '1');   // no payload file for this fake id, so only the selection is checked
-  // status narrows the submission options and picks the first match
+  // no status dropdown: submissions are narrowed by estuary and year only
   app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); app.ids.year.value = '2024'; await app.ids.year.onchange(); await sleep(30);
-  assert.deepEqual(texts('status-filter'), ['All', 'Not reviewed', 'Draft', 'Needs another QA', 'Finalized', 'Rejected']);
-  app.ids['status-filter'].value = 'draft'; await app.ids['status-filter'].onchange(); await sleep(30);
-  assert.deepEqual(vals('submission'), []); assert.equal(app.ids.submission.value, ''); assert.equal(app.ids.submission.disabled, true);
-  assert.equal(app.get('loadedSubmission'), null);
-  app.ids['status-filter'].value = 'not_reviewed'; await app.ids['status-filter'].onchange(); await sleep(30);   // opening a submission records its saved status, here not reviewed
-  assert.deepEqual(vals('submission'), ['1770672364']); assert.equal(app.get('loadedSubmission'), '1770672364');
-  // the open submission stays selected while its saved status changes, and the option shows only the id
+  assert(!('status-filter' in app.ids), 'no status filter'); assert.deepEqual(vals('submission'), ['1770672364']); assert.equal(app.get('loadedSubmission'), '1770672364');
+  // saving does not change the submission options, which show only the id
   app.ids.notes.value = 'x'; app.ids.notes.oninput(); await sleep(750);
   assert.deepEqual(texts('submission'), ['1770672364']);
-  // clearing the filter keeps the open submission because it still matches
-  const loads = opened().length;
-  app.ids['status-filter'].value = ''; await app.ids['status-filter'].onchange(); await sleep(30);
-  assert.equal(app.get('loadedSubmission'), '1770672364'); assert.equal(opened().length, loads);
   // one site only: everything autoselected and opened
   state = { items: MIX.slice(2, 3) }; app = boot(makeRoutes(state)); await sleep(50);
   assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024'); assert.equal(app.ids.submission.value, '1729879198');
   assert.deepEqual(texts('submission'), ['1729879198']); assert.equal(app.get('loadedSubmission'), '1729879198');
-  ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
+  ok('site, year and submission dropdowns cascade, preselect, narrow and open');
 
   // Parameter select and Finalize/Undo this parameter: the submission button waits for every parameter, state is saved with the draft
   state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
@@ -501,7 +491,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(table().children[1].children[1].children.map(r => r.children[0].textContent), ['Range min', 'Range max', 'Spike', 'ROC (SD)', 'Min jump', 'Flatline (n)']);
   assert.equal(table().children[2].children[0].textContent, 'Reset thresholds');
   assert(!/Threshold table|Rate of change \(SD\)|Flatline \(repeats\)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
-  assert(/<div class="row2">\s*<div class="selector-label"><span id="site-dd-label">[\s\S]*?id="year-dd-label"/.test(html) && /<div class="row2">\s*<div class="selector-label"><span id="status-filter-dd-label">[\s\S]*?id="submission-dd-label"/.test(html), 'Site/Year and Status/Submission ID share rows');
+  assert(/<div class="row2">\s*<div class="selector-label"><span id="site-dd-label">[\s\S]*?id="year-dd-label"/.test(html) && !/status-filter|Status<\/span>/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')) && /<\/div>\s*<div class="selector-label"><span id="submission-dd-label">Submission ID/.test(html) && !/<div class="row2">\s*<div class="selector-label"><span id="submission-dd-label"/.test(html), 'Site/Year share a row, no Status dropdown, Submission ID spans its own row');
   assert(/@media \(max-width:600px\) \{ \.row2 \{ grid-template-columns:minmax\(0,1fr\)/.test(html), 'rows collapse at phone width');
   assert(/\.row2 \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);[^}]*min-width:0/.test(html) && /\.threshold-table \{ width:100%;[^}]*table-layout:fixed/.test(html) && /select,input,textarea \{ width:100%; max-width:100%; min-width:0/.test(html), 'left panel grid, table and fields cannot overflow the panel');
   // changing the parameter under review keeps the overlay, moves markers, table and the locked checkbox
@@ -927,7 +917,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
 
   // Custom single-select dropdown used by the five left-panel controls.
   {
-    const DD = ['site', 'year', 'status-filter', 'submission', 'parameter'];
+    const DD = ['site', 'year', 'submission', 'parameter'];
     const d = await bootOpen(makeRoutes({}));
     const key = (el, k) => { const ev = { key: k, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }; el.children[0].onkeydown(ev); return ev; };
     for (const id of DD) {
@@ -938,9 +928,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
       assert.equal(panel.children.length, host.options.length); assert(panel.children.every(o => o.attrs.role === 'option'));
     }
     assert(/\.dd \{ position:relative/.test(html) && /\.dd-panel \{ position:absolute; z-index:35; left:0; min-width:100%; top:calc\(100% \+ 2px\); max-height:240px; overflow-y:auto/.test(html), 'panel sits under the trigger inside a positioned wrapper');
-    assert(!/<select id="(site|year|status-filter|submission|parameter)"/.test(html), 'left panel has no native selects');
+    assert(!/<select id="(site|year|submission|parameter)"/.test(html), 'left panel has no native selects');
     // click opens under the trigger, shows the selected option, click on an option selects it and fires the change handler
-    const yr = d.ids['status-filter'], [yt, yp] = yr.children; let changes = 0; const orig = yr.onchange; yr.onchange = () => { changes++; return orig(); };
+    const yr = d.ids.submission, [yt, yp] = yr.children; let changes = 0; const orig = yr.onchange; yr.onchange = () => { changes++; return orig(); };
     yt.onclick(); assert.equal(yp.hidden, false); assert.equal(yt.attrs['aria-expanded'], 'true'); assert.equal(yp.classes.has('up'), false);
     assert.equal(yp.children[yr.selectedIndex].attrs['aria-selected'], 'true'); assert.equal(yp.children.filter(o => o.attrs['aria-selected'] === 'true').length, 1);
     const other = yr.options.findIndex(o => o.value !== yr.value && o.value); const val = yr.options[other].value;
@@ -964,7 +954,8 @@ const ok = (name) => { passed++; console.log('ok', name); };
     st.onclick(); d.fire('click', d.ids.notes); assert.equal(sp.hidden, true);
     st.onclick(); d.fire('focusin', d.ids.notes); assert.equal(sp.hidden, true);
     st.onclick(); d.fire('click', sp.children[0]); assert.equal(sp.hidden, false); d.fire('click', st); assert.equal(sp.hidden, false);
-    yt.onclick(); assert.equal(sp.hidden, true); assert.equal(yp.hidden, false); yt.onclick(); assert.equal(yp.hidden, true);
+    const [yrt, yrp] = d.ids.year.children;
+    yrt.onclick(); assert.equal(sp.hidden, true); assert.equal(yrp.hidden, false); yrt.onclick(); assert.equal(yrp.hidden, true);
     // flips above only when there is no room below
     d.ids.site.children[0].rect = { top: 700, bottom: 732, left: 0, right: 100 }; d.ids.site.children[0].onclick(); assert.equal(d.ids.site.children[1].classes.has('up'), true);
     d.ids.site.children[0].onclick(); d.ids.site.children[0].rect = { top: 100, bottom: 132, left: 0, right: 100 }; d.ids.site.children[0].onclick(); assert.equal(d.ids.site.children[1].classes.has('up'), false); d.ids.site.children[0].onclick();
@@ -974,7 +965,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     par.disabled = false; pt.onclick(); assert.equal(pp.hidden, false); par.disabled = true; assert.equal(pp.hidden, true);
     par.disabled = false;
     // empty list cannot open, repopulating keeps the label, the Parameter done marks show in option text
-    const empty = d.ids['status-filter']; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
+    const empty = d.ids.submission; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
     assert.equal(d.ids.site.disabled, false);
     ok('custom dropdown: opens under its trigger, click and keyboard select, Escape, outside click, flip, disabled');
   }
