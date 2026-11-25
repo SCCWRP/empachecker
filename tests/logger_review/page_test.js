@@ -34,9 +34,9 @@ function makeRoutes(state) {
 }
 const puts = app => app.calls.filter(c => c.method === 'PUT');
 const posts = app => app.calls.filter(c => c.method === 'POST');
-// single site and year are preselected, so opening the first submission is one choice
+// the first submission opens by itself, so only another id needs a choice
 const choose = async (app, id) => { app.ids.submission.value = id; await app.ids.submission.onchange(); };
-const bootOpen = async (routes, id = '1770678690') => { const app = boot(routes); await sleep(50); await choose(app, id); await sleep(20); return app; };
+const bootOpen = async (routes, id = '1770678690') => { const app = boot(routes); await sleep(50); if (app.ids.submission.value !== id) { await choose(app, id); await sleep(20); } return app; };
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok', name); };
 
@@ -59,7 +59,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(loadingApp.ids.submission.options.length,0);
   finishList(pendingRoutes('GET','/logger-review/api/submissions?limit=1000&offset=0'));
   await sleep(50);
-  assert.equal(loadingApp.ids.submission.options.length,4);   // placeholder and 3 submissions of the preselected site and year
+  assert.equal(loadingApp.ids.submission.options.length,3);   // 3 submissions of the autoselected site and year
   assert.equal(loadingApp.ids.submission.disabled,false);
   assert.equal(loadingApp.ids['review-page'].inert,false);
   assert.equal(loadingApp.ids['review-page'].attrs['aria-busy'],'false');
@@ -69,8 +69,8 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const detailPending=new Promise(resolve=>{finishDetail=resolve;});
   const loadingDetail=boot((method,url,body)=>/submissions\/\d+$/.test(url)?detailPending:pendingRoutes(method,url,body));
   await sleep(20);
-  loadingDetail.ids.submission.value='1770678690'; loadingDetail.ids.submission.onchange(); await sleep(20);
-  assert.equal(loadingDetail.ids.submission.options.length,4);
+  assert.equal(loadingDetail.ids.submission.value,'1770678690');
+  assert.equal(loadingDetail.ids.submission.options.length,3);
   assert.equal(loadingDetail.ids['app-message'].textContent,'Loading submission 1770678690.');
   finishDetail(pendingRoutes('GET','/logger-review/api/submissions/1770678690'));
   await sleep(50);
@@ -94,7 +94,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // load list and first submission
   let state = { statuses: { '1770672364': 'finalized' }, labels: { '1770672364': 'Finalized' } };
   let app = await bootOpen(makeRoutes(state));
-  assert.deepEqual(app.ids.submission.options.map(o => o.text), ['Choose submission', '1770678690 \u00b7 troll \u00b7 Not reviewed', '1770672364 \u00b7 troll \u00b7 Finalized', '1729879198 \u00b7 troll \u00b7 Not reviewed']);
+  assert.deepEqual(app.ids.submission.options.map(o => o.text), ['1770678690', '1770672364', '1729879198']);
   assert.equal(app.get("$('submission').value"), '1770678690');
   assert(app.get('Object.keys(D.submissions)').includes('1770678690'));
   assert.equal(app.ids['review-message'].textContent, '');
@@ -111,47 +111,50 @@ const ok = (name) => { passed++; console.log('ok', name); };
   state = { items: MIX, statuses: { '1770672364': 'finalized', '1': 'draft' }, labels: { '1770672364': 'Finalized', '1': 'Draft' } };
   app = boot(makeRoutes(state)); await sleep(50);
   const texts = id => app.ids[id].options.map(o => o.text), vals = id => app.ids[id].options.map(o => o.value);
-  assert.deepEqual(texts('site'), ['Choose site', 'CC-CAR · Carmel River', 'CC-PAJ · Pajaro River', 'XX-1']);
-  assert.equal(app.ids.year.disabled, true); assert.equal(app.ids.submission.disabled, true);
-  assert.equal(app.ids.site.value, ''); assert.equal(app.get('loadedSubmission'), null);
-  assert(!app.calls.some(c => /submissions\/\d+$/.test(c.url)), 'no submission opens by itself');
-  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange();
-  assert.deepEqual(vals('year'), ['', '2024', '2025', '2026']);
-  assert.equal(app.ids.year.disabled, false); assert.equal(app.ids.year.value, '');
-  assert.equal(app.ids.submission.disabled, true);
-  app.ids.year.value = '2026'; await app.ids.year.onchange();
-  assert.deepEqual(texts('submission'), ['Choose submission', '1770678690 · troll · Not reviewed']);   // spans 2025 and 2026
-  app.ids.year.value = '2024'; await app.ids.year.onchange();
-  assert.deepEqual(texts('submission'), ['Choose submission', '1770672364 · ctd · Finalized']);
-  // a site with one year preselects it, a submission without sensor type shows only id and status
-  app.ids.site.value = 'XX-1'; await app.ids.site.onchange();
-  assert.deepEqual(vals('year'), ['', '2024']); assert.equal(app.ids.year.value, '2024');
-  assert.deepEqual(texts('submission'), ['Choose submission', '1 · Draft']);
-  assert.equal(app.ids.submission.value, '', 'single submission is not opened');
-  assert(!app.calls.some(c => /submissions\/\d+$/.test(c.url)));
-  // status narrows the submission options
-  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); app.ids.year.value = '2024'; await app.ids.year.onchange();
-  app.ids['status-filter'].value = 'draft'; await app.ids['status-filter'].onchange();
-  assert.deepEqual(vals('submission'), ['']);
-  app.ids['status-filter'].value = 'finalized'; await app.ids['status-filter'].onchange();
-  assert.deepEqual(vals('submission'), ['', '1770672364']);
+  const opened = () => app.calls.filter(c => /submissions\/\d+$/.test(c.url)).map(c => c.url.split('/').pop());
+  // first load: first site, its newest year, its first submission, opened
+  assert.deepEqual(texts('site'), ['CC-CAR · Carmel River', 'CC-PAJ · Pajaro River', 'XX-1']);
+  assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024');
+  assert.deepEqual(texts('submission'), ['1729879198']);
+  assert.equal(app.get('loadedSubmission'), '1729879198'); assert.deepEqual(opened(), ['1729879198']);
+  // changing site picks its newest year and first submission and opens it
+  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); await sleep(30);
+  assert.deepEqual(vals('year'), ['2024', '2025', '2026']); assert.equal(app.ids.year.value, '2026');
+  assert.deepEqual(texts('submission'), ['1770678690']);   // spans 2025 and 2026
+  assert.equal(app.get('loadedSubmission'), '1770678690');
+  // changing year picks the first match and opens it
+  app.ids.year.value = '2024'; await app.ids.year.onchange(); await sleep(30);
+  assert.deepEqual(texts('submission'), ['1770672364']);
+  assert.equal(app.get('loadedSubmission'), '1770672364');
+  // a year that still contains the open submission keeps it without reloading
+  const before = opened().length;
+  app.ids.year.value = '2025'; await app.ids.year.onchange(); await sleep(30);
+  assert.equal(app.get('loadedSubmission'), '1770678690'); assert.equal(opened().length, before);
+  app.ids.year.value = '2026'; await app.ids.year.onchange(); await sleep(30);
+  assert.equal(app.get('loadedSubmission'), '1770678690'); assert.equal(opened().length, before, 'kept submission is not fetched again');
+  // a site without a sensor type or estuary name works the same
+  app.ids.site.value = 'XX-1'; await app.ids.site.onchange(); await sleep(30);
+  assert.deepEqual(vals('year'), ['2024']); assert.deepEqual(texts('submission'), ['1']);
+  assert.equal(app.ids.submission.value, '1');   // no payload file for this fake id, so only the selection is checked
+  // status narrows the submission options and picks the first match
+  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); app.ids.year.value = '2024'; await app.ids.year.onchange(); await sleep(30);
   assert.deepEqual(texts('status-filter'), ['All', 'Not reviewed', 'Draft', 'Needs another QA', 'Finalized', 'Rejected']);
-  // choosing a submission opens it
-  app.ids.submission.value = '1770672364'; await app.ids.submission.onchange(); await sleep(30);
-  assert.equal(app.get('loadedSubmission'), '1770672364');
-  assert(app.calls.some(c => c.method === 'GET' && c.url === '/logger-review/api/submissions/1770672364'));
-  // a status label updates after a save and the open submission stays listed under the filter
+  app.ids['status-filter'].value = 'draft'; await app.ids['status-filter'].onchange(); await sleep(30);
+  assert.deepEqual(vals('submission'), []); assert.equal(app.ids.submission.value, ''); assert.equal(app.ids.submission.disabled, true);
+  assert.equal(app.get('loadedSubmission'), null);
+  app.ids['status-filter'].value = 'not_reviewed'; await app.ids['status-filter'].onchange(); await sleep(30);   // opening a submission records its saved status, here not reviewed
+  assert.deepEqual(vals('submission'), ['1770672364']); assert.equal(app.get('loadedSubmission'), '1770672364');
+  // the open submission stays selected while its saved status changes, and the option shows only the id
   app.ids.notes.value = 'x'; app.ids.notes.oninput(); await sleep(750);
-  assert.deepEqual(texts('submission'), ['Choose submission', '1770672364 · ctd · Draft']);
-  app.ids['status-filter'].value = ''; await app.ids['status-filter'].onchange();
-  assert.equal(app.get('loadedSubmission'), '1770672364');
-  // changing site closes the open submission
-  app.ids.site.value = 'CC-CAR'; await app.ids.site.onchange();
-  assert.equal(app.get('loadedSubmission'), null); assert.equal(app.ids.submission.value, '');
-  // one site only: preselected, with its year
+  assert.deepEqual(texts('submission'), ['1770672364']);
+  // clearing the filter keeps the open submission because it still matches
+  const loads = opened().length;
+  app.ids['status-filter'].value = ''; await app.ids['status-filter'].onchange(); await sleep(30);
+  assert.equal(app.get('loadedSubmission'), '1770672364'); assert.equal(opened().length, loads);
+  // one site only: everything autoselected and opened
   state = { items: MIX.slice(2, 3) }; app = boot(makeRoutes(state)); await sleep(50);
-  assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024'); assert.equal(app.ids.submission.value, '');
-  assert.deepEqual(texts('submission'), ['Choose submission', '1729879198 · troll · Not reviewed']);
+  assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024'); assert.equal(app.ids.submission.value, '1729879198');
+  assert.deepEqual(texts('submission'), ['1729879198']); assert.equal(app.get('loadedSubmission'), '1729879198');
   ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
 
   // Parameter select and Finalize/Reopen this parameter: the submission button waits for every parameter, state is saved with the draft
@@ -242,7 +245,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const keys = app.get("Object.keys(D.submissions['1770678690'].series)");
   assert.deepEqual(Object.keys(body.thresholds).sort(), [...keys].sort());
   assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
-  assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Draft');
+  assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('notes save is debounced, body carries thresholds, status message');
 
   // immediate save on remove fails
@@ -267,13 +270,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(posts(app).length, 1); assert.deepEqual(posts(app)[0].body, { decision: 'finalized' });
   assert(/^Finalized\. .* PT$/.test(app.ids['review-message'].textContent), app.ids['review-message'].textContent);
-  assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Finalized');
+  assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('finalize posts the decision and shows the status');
 
   // edit after finalize returns to draft
   app.ids.notes.value = 'abc'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
-  assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Draft');
+  assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('editing returns to draft');
 
   // first decision with no saved review sends a draft first

@@ -378,9 +378,6 @@ async function api(method, url, body) {
 }
 function setStatusLabel(id,status) {
   submissionStatus[id]=status;
-  const option=[...$('submission').options].find(o=>o.value===id);
-  const item=LIST.find(s=>s.submissionId===id);
-  if (option&&item) option.text=submissionLabel(item);
 }
 function collectThresholds(id) {
   const sub=D.submissions[id], out={};
@@ -744,29 +741,27 @@ function setSubmissionListLoading(loading) {
 }
 const siteKey = s => s.siteId||'none';
 const statusOf = s => submissionStatus[s.submissionId]||s.status;
-const submissionLabel = s => [s.submissionId,s.sensorType,STATUS_LABELS[statusOf(s)]||statusOf(s)].filter(Boolean).join(' \u00b7 ');
-function fillChoice(select,items,placeholder,single=true) {
-  const keep=select.value;
-  populate(select,[['',placeholder],...items],keep);
-  if (single&&items.length===1) select.value=items[0][0];
+function fillChoice(select,items,pick) {
+  populate(select,items,pick);
+  if (items.length) select.value=items.some(([value])=>value===pick)?pick:items[0][0];
   select.disabled=!items.length;
 }
 function renderSites() {
   const sites=new Map();
   for (const s of LIST) if (!sites.has(siteKey(s))) sites.set(siteKey(s),s.siteId?(s.estuaryName?s.siteId+' \u00b7 '+s.estuaryName:s.siteId):'Unknown site');
-  fillChoice($('site'),[...sites].sort((a,b)=>a[1]<b[1]?-1:1),'Choose site');
+  fillChoice($('site'),[...sites].sort((a,b)=>a[1]<b[1]?-1:1));
   renderYears();
 }
 function renderYears() {
   const site=$('site').value;
   const years=[...new Set(LIST.filter(s=>siteKey(s)===site).flatMap(s=>s.years||[]))].sort((a,b)=>a-b).map(y=>[String(y),String(y)]);
-  fillChoice($('year'),years,'Choose year');
+  fillChoice($('year'),years,years.length?years[years.length-1][0]:'');
   renderSubmissionChoices();
 }
 function renderSubmissionChoices() {
   const site=$('site').value, year=Number($('year').value), status=$('status-filter').value, open=$('submission').value;
-  const shown=$('year').value?LIST.filter(s=>siteKey(s)===site&&(s.years||[]).includes(year)&&(!status||statusOf(s)===status||s.submissionId===open)):[];
-  fillChoice($('submission'),shown.map(s=>[s.submissionId,submissionLabel(s)]),'Choose submission',false);
+  const shown=$('year').value?LIST.filter(s=>siteKey(s)===site&&(s.years||[]).includes(year)&&(!status||statusOf(s)===status)):[];
+  fillChoice($('submission'),shown.map(s=>[s.submissionId,s.submissionId]),open);
 }
 function afterChoice(render) {
   const before=$('submission').value;
