@@ -37,13 +37,14 @@ def removed_readings(raw_rows, thresholds, remove_fails, removed_periods, kept_p
     """Set of (objectid, parameter) for every removed reading.
 
     thresholds: saved {series key: threshold block} or None. A series with no saved block uses
-    its defaults."""
+    its defaults. A saved unit different from the recorded one means the thresholds are in that unit
+    (see series.effective_thresholds)."""
     cfg = cfg if cfg is not None else sr.load_defaults()
     thresholds = thresholds or {}
     rows = sr.normalize_rows(raw_rows)
     removed = set()
     for s in sr.build_series(rows, cfg, sites):
-        th = thresholds.get(s.key) or s.defaults
+        th = sr.effective_thresholds(s, thresholds.get(s.key), cfg)
         flags = sr.run_flags(s, th)
         stamps = [r["samplecollectiontimestamp"] for r in s.rows]
         gone = removal_flags(stamps, flags["any"], remove_fails, removed_periods, kept_periods)
@@ -57,7 +58,14 @@ def resolved_thresholds(raw_rows, saved, cfg=None, sites=None):
     """Full threshold set used: the saved block per series, defaults where nothing was saved."""
     cfg = cfg if cfg is not None else sr.load_defaults()
     saved = saved or {}
-    return {s.key: saved.get(s.key) or s.defaults for s in sr.build_series(sr.normalize_rows(raw_rows), cfg, sites)}
+    out = {}
+    for s in sr.build_series(sr.normalize_rows(raw_rows), cfg, sites):
+        block = saved.get(s.key)
+        out[s.key] = sr.effective_thresholds(s, block, cfg)
+        unit = (block or {}).get("unit")
+        if unit and unit != s.unit:
+            out[s.key] = {**out[s.key], "unit": unit}
+    return out
 
 
 def build_final_rows(raw_rows, removed):

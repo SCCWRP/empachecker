@@ -257,7 +257,7 @@ const FIELDS = {
   roc:[['suspect_sd','Suspect (SD)'],['fail_sd','Fail (SD)'],['min_step','Minimum jump']],
   flatline:[['suspect_n','Suspect repeats'],['fail_n','Fail repeats']]
 };
-const thresholds = {}, reviewCache = {}, selections = {}, testChoice = {};
+const thresholds = {}, units = {}, reviewCache = {}, selections = {}, testChoice = {};
 let parameterChecks=[];
 let loadedSubmission = null;
 const BLANK = {id:'',meta:{},row_count:0,start:null,end:null,series:{}};
@@ -270,9 +270,18 @@ const parameterEntry = parameter => Object.entries(currentSubmission().series).f
 const chosenParameter = () => { const c=testChoice[$('submission').value]; return c&&selectedParameters().includes(c)?c:''; };
 const testsEnabled = parameter => chosenParameter()===parameter;
 const plottedEntries = () => selectedParameters().map(parameterEntry).filter(Boolean);
-function thresholdsFor(id) {
-  const key=seriesKey(id); return thresholds[key]||(thresholds[key]=clone(currentSubmission().series[id].defaults));
+const emptyThresholds = () => ({range:{},spike:{},roc:{},flatline:{}});
+// The unit the reviewer chose for a series, or its recorded unit.
+const unitFor = id => units[seriesKey(id)] || seriesById(id).unit;
+// Default thresholds in a unit, converted by the server. A unit with no conversion has none.
+function defaultsFor(series,unit) {
+  if (unit===series.unit) return series.defaults;
+  return (series.defaults_by_unit&&series.defaults_by_unit[unit])||emptyThresholds();
 }
+function thresholdsFor(id) {
+  const key=seriesKey(id); return thresholds[key]||(thresholds[key]=clone(defaultsFor(currentSubmission().series[id],unitFor(id))));
+}
+const unitLabel = (series,unit) => unit===series.unit?unit:unit+', recorded as '+series.unit;
 const STATUS_LABELS = {not_reviewed:'Not reviewed', draft:'Draft', needs_another_qa:'Needs another QA', finalized:'Finalized', rejected:'Rejected'};
 const emptyReview = () => ({notes:'', removeFails:false, removedPeriods:[], keptPeriods:[], reviewedParameters:[], status:'draft', exists:false, decidedAt:null, updatedAt:null});
 const submissionStatus = {};
@@ -348,7 +357,11 @@ function setStatusLabel(id,status) {
 function collectThresholds(id) {
   const sub=D.submissions[id], out={};
   if (!sub) return out;
-  for (const key of Object.keys(sub.series)) out[key]=clone(thresholds[id+'|'+key]||sub.series[key].defaults);
+  for (const [key,series] of Object.entries(sub.series)) {
+    const unit=units[id+'|'+key]||series.unit;
+    out[key]=clone(thresholds[id+'|'+key]||defaultsFor(series,unit));
+    if (unit!==series.unit) out[key].unit=unit;
+  }
   return out;
 }
 function restoreThresholds(id,saved) {
@@ -356,7 +369,9 @@ function restoreThresholds(id,saved) {
   if (!sub||!saved) return;
   for (const [key,block] of Object.entries(saved)) {
     const series=sub.series[key]; if (!series) continue;
-    const merged=clone(series.defaults);
+    const unit=typeof block.unit==='string'&&block.unit&&block.unit!==series.unit?block.unit:series.unit;
+    if (unit!==series.unit) units[id+'|'+key]=unit; else delete units[id+'|'+key];
+    const merged=clone(defaultsFor(series,unit));
     for (const test of Object.keys(TESTS)) merged[test]=Object.assign({},merged[test]||{},block[test]||{});
     thresholds[id+'|'+key]=merged;
   }
@@ -690,19 +705,35 @@ async function loadSubmissionList() {
 function buildEditor(id) {
   const series=seriesById(id);
   const editor=document.createElement('div'); editor.className='editor';
+  const unitLabelBox=document.createElement('label'); unitLabelBox.className='selector-label';
+  const unitText=document.createElement('span'); unitText.textContent='Unit'; unitLabelBox.appendChild(unitText);
+  const unitSelect=document.createElement('select'); unitSelect.setAttribute('aria-label',series.label+' unit');
+  const choices=series.unit_choices&&series.unit_choices.length?series.unit_choices:[series.unit];
+  const chosen=unitFor(id);
+  for (const u of choices.includes(chosen)?choices:choices.concat(chosen)) unitSelect.add(new Option(u===series.unit?u+' (recorded)':u,u));
+  unitSelect.value=chosen;
+  unitLabelBox.appendChild(unitSelect);
   const table=document.createElement('table'); table.className='threshold-table'; table.setAttribute('aria-label',series.label+' QC thresholds');
   const head=document.createElement('thead'); head.innerHTML='<tr><th scope="col">Test</th><th scope="col">Suspect</th><th scope="col">Fail</th></tr>';
   const body=document.createElement('tbody'); buildFields(id,body);
   table.appendChild(head); table.appendChild(body);
   const actions=document.createElement('div'); actions.className='actions';
   const reset=document.createElement('button'); reset.type='button'; reset.textContent='Reset thresholds';
-  reset.onclick=()=>{thresholds[seriesKey(id)]=clone(seriesById(id).defaults);buildFields(id,body);draw();saveThresholds(true);};
-  actions.appendChild(reset); editor.appendChild(table); editor.appendChild(actions);
+  reset.onclick=()=>{thresholds[seriesKey(id)]=clone(defaultsFor(seriesById(id),unitFor(id)));buildFields(id,body);draw();saveThresholds(true);};
+  unitSelect.onchange=()=>{
+    const unit=unitSelect.value;
+    if (unit===series.unit) delete units[seriesKey(id)]; else units[seriesKey(id)]=unit;
+    thresholds[seriesKey(id)]=clone(defaultsFor(series,unit));
+    buildFields(id,body);
+    message('app-message',unit!==series.unit&&!(series.defaults_by_unit&&series.defaults_by_unit[unit])?'No conversion for '+unit+', thresholds cleared':'');
+    draw(); saveThresholds(true);
+  };
+  actions.appendChild(reset); editor.appendChild(unitLabelBox); editor.appendChild(table); editor.appendChild(actions);
   return editor;
 }
 function applied(id) { return thresholdsFor(id); }
 function buildFields(id,box) {
-  const current=seriesById(id), defaults=current.defaults;
+  const current=seriesById(id), defaults=defaultsFor(current,unitFor(id));
   const draft=applied(id);
   box.innerHTML='';
   const rows=[
@@ -723,7 +754,7 @@ function buildFields(id,box) {
       const cell=document.createElement('td'); if (!fail) cell.colSpan=2;
       const input=document.createElement('input'); input.type='number'; input.step='any'; input.value=draft[test][name]??'';
       input.dataset.test=test; input.dataset.field=name;
-      const unit=name.includes('_sd')?'SD':test==='flatline'?'repeats':current.unit;
+      const unit=name.includes('_sd')?'SD':test==='flatline'?'repeats':unitFor(id);
       input.setAttribute('aria-label',current.label+' '+label+' '+(fail?(index===0?'suspect':'fail'):'')+' ('+unit+')');
       const mark=()=>input.classList.toggle('edited',(draft[test][name]??null)!==(defaults[test][name]??null));
       mark();
@@ -775,13 +806,13 @@ function plotSpec(entries) {
     s.timestamps.forEach((t,i)=>{if(!removed[i]&&s.x[i]!==null&&s.x[i]!==undefined)values[t]=s.x[i];});
     return {flags,kept,removed,values};
   });
-  const hoverText=(t,zone)=>[stampText(t)+(zone?' '+zone:'')].concat(entries.flatMap(([,e],k)=>
-    Object.prototype.hasOwnProperty.call(computed[k].values,t)?[e.label+': '+computed[k].values[t]+' '+e.unit]:[])).join('<br>');
+  const hoverText=(t,zone)=>[stampText(t)+(zone?' '+zone:'')].concat(entries.flatMap(([eid,e],k)=>
+    Object.prototype.hasOwnProperty.call(computed[k].values,t)?[e.label+': '+computed[k].values[t]+' '+unitFor(eid)]:[])).join('<br>');
   for (const [row,[id,s]] of entries.entries()) {
     const suffix=row===0?'':String(row+1),yAxis='y'+suffix,color=PARAMETER_COLORS[s.parameter]||'#57758c';
     const side=row%2===0?'left':'right';
     layout['yaxis'+suffix]={anchor:row?'free':'x',domain:[0,1],side,
-      title:{text:s.label+' ('+s.unit+')',font:{color},standoff:8},tickfont:{color,size:12},tickcolor:color,linecolor:color,showline:true,
+      title:{text:s.label+' ('+unitLabel(s,unitFor(id))+')',font:{color},standoff:8},tickfont:{color,size:12},tickcolor:color,linecolor:color,showline:true,
       gridcolor:'#edf0f2',showgrid:row===0,zeroline:false,automargin:false,uirevision:seriesKey(id)};
     // Fixed pixel slots: positive shift moves an axis right, negative moves it left (Plotly 2.35 `shift`).
     if(row){const k=Math.floor(row/2);Object.assign(layout['yaxis'+suffix],{overlaying:'y',position:side==='left'?0:1,shift:side==='left'?-AXIS_SLOT*k:AXIS_SLOT*k});}

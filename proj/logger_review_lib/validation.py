@@ -10,6 +10,7 @@ MAX_PERIODS = 1000
 MAX_NOTES = 20000
 MAX_REVIEWED = 200
 MAX_KEY = 300
+MAX_UNIT = 50
 THRESHOLD_FIELDS = {
     "range": ("fail_min", "suspect_min", "suspect_max", "fail_max"),
     "spike": ("suspect", "fail"),
@@ -66,7 +67,7 @@ def periods(value, name):
 
 
 def thresholds(value):
-    """None, or {series key: {test: {field: number or null}}}."""
+    """None, or {series key: {test: {field: number or null}, "unit": the unit the reviewer chose}}."""
     if value is None:
         return None
     if not isinstance(value, dict):
@@ -79,6 +80,12 @@ def thresholds(value):
             raise ValidationError(f"thresholds[{key}] must be an object")
         clean = {}
         for test, fields in block.items():
+            if test == "unit":
+                if fields is not None and (not isinstance(fields, str) or len(fields.strip()) > MAX_UNIT):
+                    raise ValidationError(f"thresholds[{key}].unit must be text of at most {MAX_UNIT} characters")
+                if fields and fields.strip():
+                    clean["unit"] = fields.strip()
+                continue
             if test not in THRESHOLD_FIELDS:
                 raise ValidationError(f"thresholds[{key}] has an unknown test {test!r}")
             if fields is None:

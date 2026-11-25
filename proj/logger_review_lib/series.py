@@ -162,6 +162,7 @@ class Series:
     mult: float
     defaults: dict
     known_units: bool
+    region: str = None
 
 
 def _station_text(v):
@@ -210,7 +211,7 @@ def build_series(rows, cfg, sites=None):
                 info = qh.run_tests(utc, x, th, qh.Options(roc_include_current=False), interval)["_info"]
                 key = "|".join(map(str, (*identity, p, unit)))
                 out.append(Series(key, identity, p, unit, selected, utc, x, float(interval),
-                                  info["nsteps"], info["multiplier"], th, supported))
+                                  info["nsteps"], info["multiplier"], th, supported, region))
     return out
 
 
@@ -233,7 +234,37 @@ def run_flags(series, th):
     return result
 
 
-def series_payload(s):
+def unit_choices(parameter, recorded, options):
+    """The units a reviewer can pick for a series: the recorded unit first, then the other allowed units."""
+    return [recorded] + [u for u in (options or {}).get(parameter, []) if u != recorded]
+
+
+def defaults_by_unit(s, cfg, options):
+    """{unit: default thresholds converted into that unit, or None when the unit has no known conversion}."""
+    out = {}
+    for u in unit_choices(s.parameter, s.unit, options):
+        th, known = thresholds_for_raw(s.parameter, u, cfg, s.region)
+        out[u] = th if known else None
+    return out
+
+
+def effective_thresholds(s, block, cfg):
+    """Thresholds to run the QC with for a series, given the saved block of the review draft.
+
+    A saved block with tests is used as saved. A block with only a unit (a reviewer changed the unit and
+    did not edit anything) gets the defaults converted into that unit, the same numbers the page shows.
+    No block means the defaults in the recorded unit."""
+    block = block or {}
+    tests = {k: v for k, v in block.items() if k in qh.TESTS}
+    if tests:
+        return tests
+    unit = block.get("unit")
+    if unit and unit != s.unit:
+        return thresholds_for_raw(s.parameter, unit, cfg, s.region)[0]
+    return s.defaults
+
+
+def series_payload(s, cfg=None, options=None):
     # whole seconds since the first reading, computed so it works on pandas 1.5 and newer
     whole = s.utc.dt.floor("s")
     sec = (whole - whole.iloc[0]).dt.total_seconds().astype("int64")
@@ -245,15 +276,18 @@ def series_payload(s):
             "objectids": [r["objectid"] for r in s.rows],
             "x": [None if not np.isfinite(v) else float(v) for v in s.x],
             "interval": s.interval, "nsteps": s.nsteps, "mult": s.mult,
-            "defaults": s.defaults, "known_units": s.known_units}
+            "defaults": s.defaults, "known_units": s.known_units,
+            "unit_choices": unit_choices(s.parameter, s.unit, options),
+            "defaults_by_unit": defaults_by_unit(s, cfg if cfg is not None else load_defaults(), options)}
 
 
-def build_submission(sid, rows, sites, cfg=None, with_flags=False):
+def build_submission(sid, rows, sites, cfg=None, with_flags=False, unit_options=None):
     """The page payload for one submission, as in build_submission_review.py.
 
     rows: raw rows (any value types). sites: {siteid: {estuary_name, region, estuary_type, estuary_class}}.
     With with_flags also returns the default-threshold flags per 'sid|series key', the
-    structure stored in submission_review_python_flags.json."""
+    structure stored in submission_review_python_flags.json.
+    unit_options: {parameter: [allowed units]} (Store.unit_options), the units offered in the unit selector."""
     cfg = cfg if cfg is not None else load_defaults()
     rows = normalize_rows(rows)
     if not rows:
@@ -263,7 +297,7 @@ def build_submission(sid, rows, sites, cfg=None, with_flags=False):
     series, expected = {}, {}
     all_series = build_series(rows, cfg, sites)
     for s in all_series:
-        series[s.key] = series_payload(s)
+        series[s.key] = series_payload(s, cfg, unit_options)
         if with_flags:
             f = qh.run_tests(s.utc, s.x, s.defaults, qh.Options(roc_include_current=False), s.interval)
             expected[sid + "|" + s.key] = {t: list(map(int, f[t])) for t in qh.TESTS}

@@ -5,9 +5,10 @@ marks periods, and finalizes, asks for another QA, or rejects. Sign-in is an all
 a shared password whose PBKDF2 hash is LOGGER_REVIEW_PASSWORD_HASH in proj/config/config.json. Review writes touch only sde.tbl_wq_logger_review, sde.tbl_wq_logger_review_period
 and sde.tbl_wq_logger_final (see logger_review_lib/store.py). Raw data is never edited.
 
-The Unit Review tab lists sensor series whose mean is 10x or more away from the usual mean for the
-same parameter and unit, and records the correct unit in sde.tbl_wq_logger_unit_review
-(see logger_review_lib/unit_review.py).
+The page's unit selector lets a reviewer pick the unit a series was really recorded in; the chosen
+unit is saved in the draft's thresholds and, when the series has a row there, in
+sde.tbl_wq_logger_unit_review (see logger_review_lib/unit_review.py, which flags series whose mean is
+10x or more away from the usual mean for the same parameter and unit).
 """
 import hashlib
 import hmac
@@ -330,6 +331,40 @@ def list_submissions():
     return jsonify({"items": items, "total": total, "limit": limit, "offset": offset})
 
 
+def allowed_units():
+    """{parameter: [allowed units]} for the unit selector. Empty when the lookup tables cannot be read,
+    and then the selector offers only the recorded unit."""
+    try:
+        return store().unit_options()
+    except Exception:
+        current_app.logger.warning("unit lookup tables could not be read; unit selector shows recorded units only")
+        return {}
+
+
+def record_chosen_units(sid, review, user):
+    """A unit the reviewer chose that differs from the recorded one goes into correct_unit of that series'
+    unit review row, only when the row already exists and holds another value. Never inserts rows.
+    The draft is already saved, so a failure here is logged and does not fail the save."""
+    chosen = {k: b["unit"] for k, b in (review["thresholds"] or {}).items() if b.get("unit")}
+    chosen = {k: u for k, u in chosen.items() if len(k.split("|")) == 6 and k.split("|")[-1] != u}
+    if not chosen:
+        return
+    try:
+        options = allowed_units()
+        payload = {"series": dict.fromkeys(chosen)}
+        updates = []
+        for item in store().list_unit_reviews():
+            if str(item["submissionid"]) != str(sid):
+                continue
+            key = _series_key_for(item, payload)
+            if key and chosen[key] != item.get("correct_unit") and chosen[key] in options.get(item["parameter"], []):
+                updates.append((item["objectid"], chosen[key]))
+        if updates:
+            store().save_units(updates, user)
+    except Exception:
+        current_app.logger.warning("could not record the chosen unit in the unit review table", exc_info=True)
+
+
 @logger_review.get("/logger-review/api/submissions/<sid>")
 def get_submission(sid):
     reviewer_or_401()
@@ -338,7 +373,7 @@ def get_submission(sid):
     rows = load_rows(sid)
     sites = store().fetch_sites([r.get("siteid") for r in rows])
     try:
-        data = sr.build_submission(sid, rows, sites, default_thresholds())
+        data = sr.build_submission(sid, rows, sites, default_thresholds(), unit_options=allowed_units())
     except sr.DataError as e:
         raise ApiError(422, "bad_data", str(e)) from None
     return jsonify({"submission": data, "review": review_json(store().get_review(sid))})
@@ -351,6 +386,7 @@ def put_review(sid):
     review = validation.review_body(request.get_json(silent=True))
     require_submission(sid)
     store().save_draft(sid, review, user)
+    record_chosen_units(sid, review, user)
     return jsonify({"review": review_json(store().get_review(sid))})
 
 

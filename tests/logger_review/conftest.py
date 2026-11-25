@@ -41,9 +41,10 @@ def rows_by_sid(fixture):
 def payloads(fixture, rows_by_sid):
     from proj.logger_review_lib import series as sr
     cfg = sr.load_defaults()
+    options = {"depth": ["m", "ft", "cm"], "pressure": ["cmH2O", "dbar", "mbar", "psi", "bar", "mmHg", "kPa"]}
     data, flags = {}, {}
     for sid, rows in rows_by_sid.items():
-        data[sid], f = sr.build_submission(sid, rows, fixture["sites"], cfg, with_flags=True)
+        data[sid], f = sr.build_submission(sid, rows, fixture["sites"], cfg, with_flags=True, unit_options=options)
         flags.update(f)
     return data, flags
 

@@ -64,6 +64,13 @@ endpoints treat any other id as not found. Set `LOGGER_REVIEW_SUBMISSION_IDS` to
 `proj/config/config.json` (or `REVIEW_SUBMISSION_IDS = None`) to open every eligible submission
 again.
 
+Each series has a Unit selector above its threshold table (the recorded unit first, then the other
+allowed units from the checker's `lu_*_unit` tables). Picking a unit treats the values as recorded in it:
+the server sends `defaults_by_unit` (built with `thresholds_for_raw`, so the page does no unit math), the
+thresholds are replaced by the converted defaults and the flags and axis label update at once. The chosen
+unit is saved as a `unit` key in that series' block of the draft's `thresholds`, finalization runs the QC
+with it, and it is copied to `correct_unit` in `sde.tbl_wq_logger_unit_review` only when that series already has a row there.
+
 Default QC thresholds are read from `sde.lu_wq_logger_qc_threshold` on every submission load
 (one row per parameter, region `All`; a named-region row such as South overrides the range only;
 a null limit means no limit). Change thresholds by updating that table, no deploy needed. While
