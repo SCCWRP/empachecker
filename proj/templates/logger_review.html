@@ -45,6 +45,10 @@
   .dd-panel.up { top:auto; bottom:calc(100% + 2px); }
   .dd-option { display:block; padding:6px 8px 6px 28px; border-radius:6px; color:var(--ink); font:1rem "Roboto",system-ui,sans-serif; line-height:1.3; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background-repeat:no-repeat; background-position:8px center; }
   .dd-option.active { background-color:#f1f3f4; }
+  .dd-option.is-pending, .dd-trigger.is-pending { background-color:#fef7e0; }
+  .dd-option.is-done, .dd-trigger.is-done { background-color:#e6f4ea; }
+  .dd-option.is-pending:hover, .dd-option.is-pending.active { background-color:#fce8a6; }
+  .dd-option.is-done:hover, .dd-option.is-done.active { background-color:#cce8d4; }
   .dd-option[aria-selected="true"] { color:var(--blue); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.2l3.3 3.3L11 1.5' fill='none' stroke='%231a73e8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
   .controls:has(.dd-panel:not([hidden])) { overflow:visible; }
   .parameter-options { position:absolute; z-index:35; left:0; right:0; top:calc(100% + 4px); padding:6px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 12px rgba(60,64,67,.2); }
@@ -173,7 +177,7 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose an estuary, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. A check mark in the Parameter dropdown shows a finalized parameter. Click Finalize this parameter in the Review Panel when you finish it, or Reopen this parameter to change it again.</li>
+      <li>Choose an estuary, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click Finalize this parameter in the Review Panel when you finish it; the button then reads Undo, which makes that parameter yellow again so you can change it. Undo only affects the parameter, not a finalized submission.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
@@ -593,7 +597,8 @@ function renderReviewed() {
   const id=loadedSubmission, key=reviewedKey();
   const done=new Set(id?readReview(id).reviewedParameters||[]:[]), on=!!id&&!!key&&done.has(key);
   $('finalize-parameter').hidden=!id||!key;
-  $('finalize-parameter').textContent=on?'Reopen this parameter':'Finalize this parameter';
+  $('finalize-parameter').textContent=on?'Undo':'Finalize this parameter';
+  if (on) $('finalize-parameter').setAttribute('aria-label','Undo finalize this parameter'); else $('finalize-parameter').removeAttribute('aria-label');
 }
 function renderTestToggles() {
   const box=$('test-toggles'), key=reviewedKey();
@@ -637,7 +642,11 @@ function chooseUnitMode(yes) {
 function buildParameterSelect() {
   const id=loadedSubmission, select=$('parameter'), done=new Set(id?readReview(id).reviewedParameters||[]:[]);
   select.clear();
-  for (const [key,name] of id?seriesNames(id):[]) select.add(new Option(name+(done.has(key)?' \u2713':''),key));
+  for (const [key,name] of id?seriesNames(id):[]) {
+    const o=new Option(name,key), fin=done.has(key);
+    o.className=fin?'is-done':'is-pending'; o.ariaLabel=name+(fin?', finalized':', not finalized');
+    select.add(o);
+  }
   if (id) select.value=reviewedKey();
   select.disabled=!id;
 }
@@ -675,7 +684,10 @@ function makeDropdown(host) {
   host.appendChild(trigger); host.appendChild(panel);
   let options=[], selected=-1, active=-1, optionEls=[], disabled=true, isOpen=false;
   const paint=()=>{
-    trigger.textContent=selected>=0?options[selected].text:'';
+    const cur=selected>=0?options[selected]:null;
+    trigger.textContent=cur?cur.text:'';
+    trigger.className='parameter-trigger dd-trigger'+(cur&&cur.className?' '+cur.className:'');
+    if (cur&&cur.ariaLabel) trigger.setAttribute('aria-label',cur.ariaLabel); else trigger.removeAttribute('aria-label');
     optionEls.forEach((el,i)=>{ el.setAttribute('aria-selected',String(i===selected)); el.classList.toggle('active',i===active); });
     if (active>=0&&optionEls[active]) { trigger.setAttribute('aria-activedescendant',optionEls[active].id); if (optionEls[active].scrollIntoView) optionEls[active].scrollIntoView({block:'nearest'}); }
     else trigger.removeAttribute('aria-activedescendant');
@@ -683,7 +695,8 @@ function makeDropdown(host) {
   const build=()=>{
     panel.innerHTML=''; optionEls=[];
     options.forEach((o,i)=>{
-      const el=document.createElement('div'); el.id=host.id+'-opt-'+i; el.className='dd-option'; el.setAttribute('role','option'); el.textContent=o.text;
+      const el=document.createElement('div'); el.id=host.id+'-opt-'+i; el.className='dd-option'+(o.className?' '+o.className:''); el.setAttribute('role','option'); el.textContent=o.text;
+      if (o.ariaLabel) el.setAttribute('aria-label',o.ariaLabel);
       el.onclick=()=>choose(i); panel.appendChild(el); optionEls.push(el);
     });
     paint();

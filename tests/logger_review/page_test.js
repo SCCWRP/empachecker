@@ -259,17 +259,23 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(texts('submission'), ['1729879198']); assert.equal(app.get('loadedSubmission'), '1729879198');
   ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
 
-  // Parameter select and Finalize/Reopen this parameter: the submission button waits for every parameter, state is saved with the draft
+  // Parameter select and Finalize/Undo this parameter: the submission button waits for every parameter, state is saved with the draft
   state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
   const fpBtn = () => app.ids['finalize-parameter'];
   const hintOf = n => 'Finalize each parameter first: ' + n.join(', ') + '.';
   const wrap = () => app.ids['finalize-wrap'];
   const pick = key => { app.ids.parameter.value = key; app.ids.parameter.onchange(); };
   const optTexts = () => app.ids.parameter.options.map(o => o.text);
+  const optStates = () => app.ids.parameter.options.map(o => { assert(/\bis-(done|pending)\b/.test(o.className)); return o.className.includes('is-done'); });
+  const panel = () => app.ids.parameter.children[1];
+  const trig = () => app.ids.parameter.children[0];
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
   assert.equal(app.ids.parameter.tagName, 'DIV'); assert.equal(typeof app.ids.parameter.add, 'function');
   assert.deepEqual(app.ids.parameter.options.map(o => o.value), FIRST_KEYS);
   assert.deepEqual(optTexts(), names);
+  assert.deepEqual(optStates(), names.map(() => false)); assert(app.ids.parameter.options.every(o => o.className === 'is-pending' && o.ariaLabel.endsWith(', not finalized')));
+  assert(trig().className.includes('is-pending') && !trig().className.includes('is-done'));
+  assert.equal(trig().attrs['aria-label'], names[0] + ', not finalized');
   assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
   assert(!html.includes('id="reviewed"') && !/>Reviewed</.test(html), 'no Reviewed checkbox');
   assert(/<button id="finalize-parameter" type="button" hidden>Finalize this parameter<\/button>/.test(html));
@@ -296,8 +302,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(fpBtn().textContent, 'Finalize this parameter', 'the button follows the selected parameter');
     fpBtn().onclick(); await sleep(20);
     assert.equal(app.ids.parameter.value, key, 'selection survives the label update');
-    assert.equal(fpBtn().textContent, 'Reopen this parameter');
-    assert.deepEqual(optTexts(), names.map((n, j) => j <= i ? n + ' ✓' : n));
+    assert.equal(fpBtn().textContent, 'Undo');
+    assert.deepEqual(optTexts(), names);
+    assert.deepEqual(optStates(), names.map((n, j) => j <= i));
+    assert.equal(trig().className.includes('is-done'), true, 'trigger is green for the finalized selection');
     const left = names.slice(i + 1);
     assert.equal(app.ids.finalize.disabled, left.length > 0);
     assert(!app.ids['review-message'].textContent.includes('Finalize each parameter first'), 'the hint is never in the message line');
@@ -309,23 +317,33 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS);
   assert.equal(puts(app).length, names.length);
   pick(FIRST_KEYS[2]); assert.equal(app.get('reviewedKey()'), FIRST_KEYS[2]);
-  // Reopen removes the key and saves
-  pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Reopen this parameter');
+  // Undo removes the key and saves, sends no unit-change request, and never touches the submission decision
+  const putsBefore = puts(app).length, callsBefore = app.calls.length;
+  pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Undo'); assert.equal(fpBtn().attrs['aria-label'], 'Undo finalize this parameter');
+  assert.equal(panel().children[0].attrs['aria-label'], names[0] + ', finalized');
   fpBtn().onclick(); await sleep(20);
+  assert(!app.calls.slice(callsBefore).some(c => /unit-change/.test(c.url)), 'Undo sends no unit-change request');
+  assert.equal(puts(app).length, putsBefore + 1); assert(!('status' in puts(app).at(-1).body) || puts(app).at(-1).body.status === 'draft');
+  assert(panel().children[0].className.includes('is-pending') && trig().className.includes('is-pending'), 'back to yellow');
+  assert.equal(fpBtn().attrs['aria-label'], undefined);
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
   assert.equal(fpBtn().textContent, 'Finalize this parameter');
   assert.equal(optTexts()[0], names[0]);
+  assert(!optTexts().some(t => t.includes('\u2713')), 'no check mark suffix');
   assert.equal(app.ids.finalize.disabled, true);
   assert.equal(wrap().title, hintOf([names[0]]));
   assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
   // reopening the submission restores the saved state
   state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
-  assert.deepEqual(optTexts(), names.map((n, j) => j === 0 ? n + ' ✓' : n));
-  assert.equal(fpBtn().textContent, 'Reopen this parameter');
+  assert.deepEqual(optTexts(), names);
+  assert.deepEqual(optStates(), names.map((n, j) => j === 0));
+  assert(trig().className.includes('is-done'));
+  assert.equal(fpBtn().textContent, 'Undo');
   assert.equal(wrap().title, hintOf(names.slice(1)));
   pick(FIRST_KEYS[1]); assert.equal(fpBtn().textContent, 'Finalize this parameter');
+  assert(trig().className.includes('is-pending'), 'trigger follows the selected parameter');
   assert.equal(app.ids.finalize.disabled, true);
-  ok('Finalize/Reopen this parameter (in the Review panel), select and hover text gate Finalize this submission, save with the draft and restore');
+  ok('Finalize/Undo this parameter (in the Review panel), select and hover text gate Finalize this submission, save with the draft and restore');
 
   // server refusal is shown as the message
   state = { review: reviewedReview, postError: { status: 409, json: { error: { code: 'parameters_not_reviewed', message: 'Review every parameter before finalizing: Salinity.' } } } };
