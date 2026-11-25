@@ -113,10 +113,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const texts = id => app.ids[id].options.map(o => o.text), vals = id => app.ids[id].options.map(o => o.value);
   const opened = () => app.calls.filter(c => /submissions\/\d+$/.test(c.url)).map(c => c.url.split('/').pop());
   // first load: first site, its newest year, its first submission, opened
-  assert.deepEqual(texts('site'), ['CC-CAR · Carmel River', 'CC-PAJ · Pajaro River', 'XX-1']);
+  assert.deepEqual(texts('site'), ['Carmel River', 'Pajaro River', 'XX-1']);
   assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024');
   assert.deepEqual(texts('submission'), ['1729879198']);
   assert.equal(app.get('loadedSubmission'), '1729879198'); assert.deepEqual(opened(), ['1729879198']);
+  // duplicate estuary names show the siteid, and the label reads Estuary
+  assert(/for="site">Estuary <select id="site"/.test(html) && !/>Site </.test(html));
+  assert.deepEqual(app.get("(()=>{const o=LIST.slice();LIST.length=0;LIST.push({submissionId:'a',siteId:'B2',estuaryName:'Bay',years:[2024]},{submissionId:'b',siteId:'A1',estuaryName:'Bay',years:[2024]},{submissionId:'c',siteId:'Z9',estuaryName:'Alpha',years:[2024]},{submissionId:'d',years:[2024]});renderSites();const r=Array.from($('site').options,x=>x.text);LIST.length=0;o.forEach(x=>LIST.push(x));renderSites();return r;})()"), ['Alpha', 'Bay (A1)', 'Bay (B2)', 'Unknown site']);
   // changing site picks its newest year and first submission and opens it
   app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); await sleep(30);
   assert.deepEqual(vals('year'), ['2024', '2025', '2026']); assert.equal(app.ids.year.value, '2026');
@@ -253,9 +256,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(puts(app).length, 2); assert.equal(puts(app)[1].body.removeFails, true);
   // period via the typed inputs and the Remove this period button
   const stamps0 = app.get('allStamps()'), p0 = stamps0[0].slice(0, 16) + ':00', p1 = stamps0[stamps0.length - 1].slice(0, 16) + ':00';
-  app.ids['remove-start'].value = p0.slice(0, 16); app.ids['remove-end'].value = p1.slice(0, 16);
+  app.ids['remove-open'].onclick();
+  assert.equal(app.ids['remove-start'].value, p0.slice(0, 16)); assert.equal(app.ids['remove-end'].value, app.get('removeRange().max'));
   app.ids['remove-add'].onclick(); await sleep(20);
-  assert.equal(app.ids['remove-start'].value, ''); assert.equal(app.ids['remove-end'].value, '');
+  assert.equal(app.ids['remove-start'].value, ''); assert.equal(app.ids['remove-end'].value, ''); assert.equal(app.ids['remove-form'].hidden, true);
   assert.equal(puts(app).length, 3);
   assert.deepEqual(JSON.parse(JSON.stringify(puts(app)[2].body.removedPeriods)), [{ start: p0, end: p1 }]);
   ok('immediate saves for remove fails and periods');
@@ -577,21 +581,42 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/Start cutting <input/.test(html) && /End cutting <input/.test(html) && />Remove this period<\/button>/.test(html));
   assert(!/Start Cutting:|End Cutting:/.test(html));
   assert.equal(app.ids['period-fields'].hidden, true);
+  assert(/<button id="remove-open" type="button">Remove a period<\/button>/.test(html) && />Cancel<\/button>/.test(html));
+  // hidden by default; the button reveals the inputs prefilled with the series start and end, min and max set
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
+  const rng = app.get('removeRange()'), stampsR0 = app.get('allStamps()');
+  assert.equal(rng.min, stampsR0[0].slice(0, 16)); assert(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(rng.max)); assert(rng.max >= stampsR0[stampsR0.length - 1].slice(0, 16));
+  assert.equal(app.get("minuteStamp('2024-04-01T10:00:30',true)"), '2024-04-01T10:01'); assert.equal(app.get("minuteStamp('2024-04-01T10:00:00',true)"), '2024-04-01T10:00'); assert.equal(app.get("minuteStamp('2024-04-01T23:59:30',true)"), '2024-04-02T00:00');
+  btn('remove-open').onclick();
+  assert.equal(btn('remove-form').hidden, false); assert.equal(btn('remove-open').hidden, true);
+  assert.equal(btn('remove-start').value, rng.min); assert.equal(btn('remove-end').value, rng.max);
+  for (const id of ['remove-start', 'remove-end']) { assert.equal(btn(id).min, rng.min); assert.equal(btn(id).max, rng.max); }
+  // Cancel hides, clears and adds nothing
+  const nCancel = puts(app).length;
+  btn('remove-cancel').onclick(); await sleep(20);
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
+  assert.equal(btn('remove-start').value, ''); assert.equal(btn('remove-end').value, ''); assert.equal(puts(app).length, nCancel); assert.equal(app.ids['removed-block'].hidden, true);
+  btn('remove-open').onclick();
   // invalid input shows a message and adds nothing
   const nPut = puts(app).length, stampsR = app.get('allStamps()'), lastR = stampsR[stampsR.length - 1];
   const tryAdd = (x, y) => { btn('remove-start').value = x; btn('remove-end').value = y; btn('remove-add').onclick(); };
   tryAdd('', '2024-04-01T01:00'); assert.equal(app.ids['remove-message'].textContent, 'Enter both a start and an end time.'); assert.equal(app.ids['remove-message'].hidden, false);
   tryAdd('2024-04-01T02:00', '2024-04-01T01:00'); assert.equal(app.ids['remove-message'].textContent, 'The start cannot be after the end.');
   tryAdd('not a time', '2024-04-01T01:00'); assert.equal(app.ids['remove-message'].textContent, 'Enter the start and end as valid date and time values.');
-  tryAdd('1990-01-01T00:00', '1990-01-02T00:00'); assert.equal(app.ids['remove-message'].textContent, 'The period is outside the time range of this submission.');
-  tryAdd('2999-01-01T00:00', '2999-01-02T00:00'); assert.equal(app.ids['remove-message'].textContent, 'The period is outside the time range of this submission.');
+  const rangeMsg = 'Times must be within ' + app.get(`stampText('${rng.min}')`) + ' and ' + app.get(`stampText('${rng.max}')`) + '.';
+  tryAdd('1990-01-01T00:00', '1990-01-02T00:00'); assert.equal(app.ids['remove-message'].textContent, rangeMsg);
+  tryAdd('2999-01-01T00:00', '2999-01-02T00:00'); assert.equal(app.ids['remove-message'].textContent, rangeMsg);
+  tryAdd('1990-01-01T00:00', lastR.slice(0, 16)); assert.equal(app.ids['remove-message'].textContent, rangeMsg);
+  tryAdd(rng.min, '2999-01-01T00:00'); assert.equal(app.ids['remove-message'].textContent, rangeMsg);
+  assert.equal(btn('remove-form').hidden, false);
   await sleep(20);
   assert.equal(puts(app).length, nPut); assert.equal(app.ids['removed-block'].hidden, true);
   assert.equal(app.ids['remove-message'].classes.has('error'), true);
   // a valid period overlapping the range adds, saves, lists, clears the inputs and the message
-  tryAdd('1990-01-01T00:00', lastR.slice(0, 16)); await sleep(20);
+  tryAdd(rng.min, lastR.slice(0, 16)); await sleep(20);
   assert.equal(app.ids['remove-message'].hidden, true); assert.equal(btn('remove-start').value, ''); assert.equal(btn('remove-end').value, '');
-  assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), [{ start: '1990-01-01T00:00:00', end: lastR.slice(0, 16) + ':00' }]);
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), [{ start: rng.min + ':00', end: lastR.slice(0, 16) + ':00' }]);
   assert.equal(app.ids['removed-block'].hidden, false); assert.equal(app.ids['period-list'].children.length, 1);
   // the list entry restores
   app.ids['period-list'].children[0].children[1].onclick(); await sleep(20);
@@ -636,8 +661,11 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['kept-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.keptPeriods)), []);
   assert(!/Start:|End:/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
   // changing submission cancels picking and clears typed removal inputs
-  btn('keep-period').onclick(); btn('remove-start').value = '2024-04-01T00:00';
+  btn('keep-period').onclick(); btn('remove-open').onclick(); btn('remove-start').value = '2024-04-01T00:00';
   app.ids.submission.value = '1770672364'; await app.get('selectSubmission()');
+  const rng2 = app.get('removeRange()');
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('remove-open').hidden, false);
+  assert.equal(btn('remove-start').min, rng2.min); assert.equal(btn('remove-end').max, rng2.max); assert.equal(btn('remove-message').hidden, true);
   assert.equal(btn('keep-period').textContent, 'Mark a period as good'); assert.equal(dragmode(), 'zoom'); assert.equal(btn('remove-start').value, '');
   ok('review panel top: switch, period buttons, picking, lists');
   // legend size

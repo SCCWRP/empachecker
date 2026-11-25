@@ -168,12 +168,12 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. A check mark in the Parameter dropdown shows a finalized parameter. Click Finalize this parameter in the Review Panel when you finish it, or Reopen this parameter to change it again.</li>
+      <li>Choose an estuary, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. A check mark in the Parameter dropdown shows a finalized parameter. Click Finalize this parameter in the Review Panel when you finish it, or Reopen this parameter to change it again.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to pick another unit for the parameter under review. Its default thresholds are converted to that unit. Answer No to go back to the recorded unit.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>To remove points, enter the Start cutting and End cutting times in the Review Panel, in the logger time shown on the plot, then click Remove this period. Removed periods are listed below, and Restore brings a period back. Mark a period as good still works by dragging across the plot.</li>
+      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good still works by dragging across the plot.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
     </ul>
@@ -183,7 +183,7 @@
     <aside id="controls" class="card controls" data-section="data" aria-label="Submission controls">
       <div class="account"><span id="reviewer-email" class="account-email"></span><button id="sign-out" class="text-button" type="button">Sign out</button></div>
       <div class="row2">
-        <label class="selector-label" for="site">Site <select id="site" disabled></select></label>
+        <label class="selector-label" for="site">Estuary <select id="site" disabled></select></label>
         <label class="selector-label" for="year">Year <select id="year" disabled></select></label>
       </div>
       <div class="row2">
@@ -234,12 +234,18 @@
       <label class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
       <div class="period-block">
         <span id="periods-label" class="group-label">Periods</span>
-        <div class="row2">
-          <label class="selector-label" for="remove-start">Start cutting <input id="remove-start" type="datetime-local" step="60"></label>
-          <label class="selector-label" for="remove-end">End cutting <input id="remove-end" type="datetime-local" step="60"></label>
+        <button id="remove-open" type="button">Remove a period</button>
+        <div id="remove-form" class="period-fields" hidden>
+          <div class="row2">
+            <label class="selector-label" for="remove-start">Start cutting <input id="remove-start" type="datetime-local" step="60"></label>
+            <label class="selector-label" for="remove-end">End cutting <input id="remove-end" type="datetime-local" step="60"></label>
+          </div>
+          <div class="period-buttons">
+            <button id="remove-add" type="button">Remove this period</button>
+            <button id="remove-cancel" type="button">Cancel</button>
+          </div>
+          <p id="remove-message" class="message error" role="alert" hidden></p>
         </div>
-        <button id="remove-add" type="button">Remove this period</button>
-        <p id="remove-message" class="message error" role="alert" hidden></p>
         <div class="period-picks" role="group" aria-labelledby="periods-label">
           <button id="keep-period" type="button" aria-pressed="false">Mark a period as good</button>
         </div>
@@ -476,6 +482,27 @@ function normalizeStamp(value) {
   const v=value.trim().replace(' ','T');
   return /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v)?v+':00':(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(v)?v:null);
 }
+function minuteStamp(stamp,up) {
+  const base=stamp.slice(0,16);
+  if (!up||/^.{16}(:00(\.0+)?)?$/.test(stamp)) return base;
+  const d=new Date(base+':00Z'); d.setUTCMinutes(d.getUTCMinutes()+1);
+  return d.toISOString().slice(0,16);
+}
+function removeRange() {
+  const stamps=$('submission').value&&D.submissions[$('submission').value]?allStamps().filter(validStamp):[];
+  return stamps.length?{min:minuteStamp(stamps[0],false),max:minuteStamp(stamps[stamps.length-1],true)}:null;
+}
+function setRemoveRange() {
+  const r=removeRange();
+  for (const id of ['remove-start','remove-end']) {
+    if (r) {$(id).min=r.min;$(id).max=r.max;$(id).setAttribute('min',r.min);$(id).setAttribute('max',r.max);}
+    else {$(id).min='';$(id).max='';$(id).removeAttribute('min');$(id).removeAttribute('max');}
+  }
+}
+function hideRemoveForm() {
+  $('remove-form').hidden=true; $('remove-open').hidden=false;
+  $('remove-start').value=''; $('remove-end').value=''; message('remove-message','');
+}
 function allStamps() {
   return [...new Set(Object.values(currentSubmission().series).flatMap(series=>series.timestamps))].sort();
 }
@@ -710,7 +737,8 @@ function titleNodes(sub) {
 function renderHeader() { $('plot-title').replaceChildren(...titleNodes(currentSubmission())); }
 function showSubmission() {
   for (const ui of Object.values(periodUi)) for (const state of Object.values(ui)) {state.on=false;state.start='';state.end='';}
-  message('app-message',''); message('review-message',''); message('remove-message',''); $('remove-start').value=''; $('remove-end').value='';closeParameterOptions();
+  message('app-message',''); message('review-message','');closeParameterOptions();
+  setRemoveRange(); hideRemoveForm();
   const id=$('submission').value;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
@@ -755,9 +783,16 @@ function fillChoice(select,items,pick) {
   select.disabled=!items.length;
 }
 function renderSites() {
+  const names=new Map();
+  for (const s of LIST) if (s.siteId&&!names.has(s.siteId)) names.set(s.siteId,s.estuaryName||'');
+  const counts={}; for (const n of names.values()) if (n) counts[n]=(counts[n]||0)+1;
   const sites=new Map();
-  for (const s of LIST) if (!sites.has(siteKey(s))) sites.set(siteKey(s),s.siteId?(s.estuaryName?s.siteId+' \u00b7 '+s.estuaryName:s.siteId):'Unknown site');
-  fillChoice($('site'),[...sites].sort((a,b)=>a[1]<b[1]?-1:1));
+  for (const s of LIST) {
+    const k=siteKey(s); if (sites.has(k)) continue;
+    const n=names.get(s.siteId);
+    sites.set(k,!s.siteId?'Unknown site':!n?s.siteId:counts[n]>1?n+' ('+s.siteId+')':n);
+  }
+  fillChoice($('site'),[...sites].sort((a,b)=>a[1]<b[1]?-1:a[1]>b[1]?1:0));
   renderYears();
 }
 function renderYears() {
@@ -1015,18 +1050,27 @@ $('period-confirm').onclick=()=>{
   clearSelection(kind); ps.on=false;
   renderRemoval();draw();
 };
+$('remove-open').onclick=()=>{
+  if (!loadedSubmission) return;
+  const r=removeRange(); if (!r) return;
+  setRemoveRange(); message('remove-message','');
+  $('remove-start').value=r.min; $('remove-end').value=r.max;
+  $('remove-form').hidden=false; $('remove-open').hidden=true;
+};
+$('remove-cancel').onclick=hideRemoveForm;
 $('remove-add').onclick=()=>{
   if (!loadedSubmission) return;
-  const raw=[$('remove-start').value,$('remove-end').value],a=fullStamp(raw[0]),b=fullStamp(raw[1]),stamps=allStamps();
+  const raw=[$('remove-start').value,$('remove-end').value],a=fullStamp(raw[0]),b=fullStamp(raw[1]),r=removeRange();
   let problem='';
   if (!raw[0]||!raw[1]) problem='Enter both a start and an end time.';
   else if (!validStamp(a)||!validStamp(b)) problem='Enter the start and end as valid date and time values.';
   else if (a>b) problem='The start cannot be after the end.';
-  else if (!stamps.length||b<stamps[0]||a>stamps[stamps.length-1]) problem='The period is outside the time range of this submission.';
+  else if (!r) problem='This submission has no readings to remove.';
+  else if (a<fullStamp(r.min)||b>fullStamp(r.max)||a>fullStamp(r.max)||b<fullStamp(r.min)) problem='Times must be within '+stampText(r.min)+' and '+stampText(r.max)+'.';
   message('remove-message',problem,!!problem);
   if (problem) return;
   saveRemoval(r=>{r.removedPeriods.push({start:a,end:b});});
-  $('remove-start').value=''; $('remove-end').value='';
+  hideRemoveForm();
   renderRemoval();draw();
 };
 $('finalize').onclick=()=>finalize('finalized');
