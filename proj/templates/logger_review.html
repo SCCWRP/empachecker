@@ -36,15 +36,7 @@
   .parameter-option { display:flex; flex-direction:row; align-items:center; gap:8px; padding:8px; cursor:pointer; color:var(--ink); }
   .parameter-option input { width:18px; height:18px; flex:none; padding:0; accent-color:var(--blue); }
   .group-label { color:var(--ink-light); font-size:.875rem; line-height:1.3; font-weight:500; }
-  .test-picker,.test-options { display:flex; flex-direction:column; min-width:0; }
-  .test-picker { gap:16px; }
-  .test-options { gap:0; }
-  .test-options .parameter-option { min-height:32px; padding:5px 0; gap:8px; align-items:flex-start; }
-  .round-check { appearance:none; -webkit-appearance:none; display:grid; place-content:center; width:18px; height:18px; flex:none; margin:2px 0 0; padding:0; border:2px solid var(--ink-light); border-radius:50%; background:#fff; cursor:pointer; }
-  .round-check::before { content:""; width:8px; height:8px; border-radius:50%; background:var(--blue); transform:scale(0); }
-  .round-check:checked { border-color:var(--blue); }
-  .round-check:checked::before { transform:scale(1); }
-  .round-check:focus-visible { outline:3px solid var(--blue); outline-offset:2px; box-shadow:none; }
+  .test-picker { display:flex; flex-direction:column; gap:16px; min-width:0; }
   .threshold-wrap { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .threshold-panel { min-width:0; margin-top:6px; }
   .test-picker[hidden] { display:none; }
@@ -77,6 +69,7 @@
   .plot-area { position:relative; min-width:0; min-height:0; }
   .snackbar { position:absolute; z-index:5; top:8px; left:50%; transform:translateX(-50%); max-width:calc(100% - 24px); padding:10px 16px; border-radius:4px; background:#323232; color:#fff; font-size:.875rem; line-height:1.3; box-shadow:0 3px 5px -1px rgba(0,0,0,.2),0 6px 10px rgba(0,0,0,.14); pointer-events:none; }
   .plot-header { min-width:0; padding:8px 4px 0; overflow-wrap:anywhere; }
+  .plot-picker { max-width:320px; margin-top:8px; }
   .plot-title { color:var(--ink); font-size:16px; font-weight:400; line-height:1.4; }
   .plot-title .header-label { font-weight:500; }
   #plot { min-width:0; min-height:0; width:100%; height:100%; }
@@ -155,9 +148,10 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then check parameters in the Parameter dropdown. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
-      <li>Drag to zoom. Double-click restores the plot. All four QC tests are shown together. Circles mark suspect readings and crosses mark failed readings, colored by test.</li>
-      <li>Check a parameter under Show tests for to show its test markers and its editable threshold table. All test limits are editable in the table. Values use the selected parameter units, except SD and repeat counts where labeled. Changing a limit updates all plotted flags immediately. Reset thresholds restores the calibration defaults from thresholds_main.yaml.</li>
+      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. Tick Reviewed when you finish a parameter. A check mark in the dropdown shows it is reviewed.</li>
+      <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
+      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test.</li>
+      <li>The threshold table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize writes the submission to the final data table. Finalize but need another QA holds it until a different reviewer finalizes. Reject submission keeps it out of the final table.</li>
       <li>Editing a finalized, rejected or needs another QA review returns it to Draft and removes its rows from the final table.</li>
     </ul>
@@ -170,25 +164,14 @@
       <label class="selector-label" for="year">Year <select id="year" disabled></select></label>
       <label class="selector-label" for="status-filter">Status <select id="status-filter" disabled></select></label>
       <label class="selector-label" for="submission">Submission ID <select id="submission" disabled aria-busy="true"></select></label>
-      <div id="parameter-picker" class="parameter-picker">
-        <label id="parameter-label" for="parameter-toggle">Parameter</label>
-        <button id="parameter-toggle" class="parameter-trigger" type="button" aria-expanded="false" aria-controls="parameter-options">Choose parameters</button>
-        <div id="parameter-options" class="parameter-options" role="group" aria-labelledby="parameter-label" hidden></div>
-      </div>
+      <label class="selector-label" for="parameter">Parameter <select id="parameter" disabled></select></label>
       <div id="test-picker" class="test-picker" hidden>
-        <div class="field-group">
-          <span id="test-label" class="group-label">Show tests for</span>
-          <div id="test-options" class="test-options" role="radiogroup" aria-labelledby="test-label"></div>
-        </div>
         <div id="threshold-wrap" class="threshold-wrap" hidden>
           <span id="threshold-title" class="group-label">Threshold table</span>
           <div id="threshold-panel" class="threshold-panel"></div>
         </div>
       </div>
-      <div id="reviewed-picker" class="test-picker" hidden>
-        <span id="reviewed-label" class="group-label">Reviewed</span>
-        <div id="reviewed-options" class="test-options" role="group" aria-labelledby="reviewed-label"></div>
-      </div>
+      <label id="reviewed-picker" class="parameter-option" for="reviewed" hidden><input id="reviewed" type="checkbox"><span>Reviewed</span></label>
       <div id="qc-controls" hidden>
         <button id="instructions-toggle" type="button" aria-expanded="false" aria-controls="instructions">Instructions</button>
       </div>
@@ -201,12 +184,17 @@
       <p id="plot-instruction" class="plot-instruction"><span class="header-label">Instruction:</span> Click and drag to zoom. Double-click to reset zoom.</p>
       <div id="plot-header" class="plot-header">
         <div id="plot-title" class="plot-title"></div>
+        <div id="parameter-picker" class="parameter-picker plot-picker" hidden>
+          <label id="parameter-label" for="parameter-toggle">Plot parameters</label>
+          <button id="parameter-toggle" class="parameter-trigger" type="button" aria-expanded="false" aria-controls="parameter-options">Plot parameters</button>
+          <div id="parameter-options" class="parameter-options" role="group" aria-labelledby="parameter-label" hidden></div>
+        </div>
       </div>
       <div class="plot-area">
         <div id="plot"></div>
         <div id="plot-popup" class="snackbar" role="status" hidden></div>
       </div>
-      <p id="plot-empty" class="message plot-empty" role="status" hidden>Choose at least one parameter to see the plot.</p>
+      <p id="plot-empty" class="message plot-empty" role="status" hidden>Choose a submission to see the plot.</p>
     </section>
     <aside id="review" class="card review" aria-labelledby="review-title">
       <h2 id="review-title">Review Panel</h2>
@@ -260,7 +248,7 @@ const FIELDS = {
   roc:[['suspect_sd','Suspect (SD)'],['fail_sd','Fail (SD)'],['min_step','Minimum jump']],
   flatline:[['suspect_n','Suspect repeats'],['fail_n','Fail repeats']]
 };
-const thresholds = {}, units = {}, reviewCache = {}, selections = {}, testChoice = {};
+const thresholds = {}, units = {}, reviewCache = {}, selections = {}, reviewChoice = {};
 let parameterChecks=[];
 let loadedSubmission = null;
 let LIST = [];
@@ -268,12 +256,13 @@ const BLANK = {id:'',meta:{},row_count:0,start:null,end:null,series:{}};
 const currentSubmission = () => D.submissions[$('submission').value] || BLANK;
 const seriesById = id => currentSubmission().series[id];
 const seriesKey = id => $('submission').value + '|' + id;
-const availableParameters = () => [...new Set(Object.values(currentSubmission().series).map(s=>s.parameter))];
-const selectedParameters = () => selections[$('submission').value] || [];
-const parameterEntry = parameter => Object.entries(currentSubmission().series).find(([,s])=>s.parameter===parameter);
-const chosenParameter = () => { const c=testChoice[$('submission').value]; return c&&selectedParameters().includes(c)?c:''; };
-const testsEnabled = parameter => chosenParameter()===parameter;
-const plottedEntries = () => selectedParameters().map(parameterEntry).filter(Boolean);
+const seriesKeys = () => Object.keys(currentSubmission().series);
+// The series under review: the Parameter select, the first series until the reviewer picks another.
+const reviewedKey = () => { const c=reviewChoice[$('submission').value]; return c&&seriesById(c)?c:(seriesKeys()[0]||''); };
+// Series the reviewer added to the plot besides the one under review.
+const overlayKeys = () => (selections[$('submission').value]||[]).filter(k=>k!==reviewedKey()&&seriesById(k));
+const testsEnabled = id => id===reviewedKey();
+const plottedEntries = () => { const r=reviewedKey(),o=overlayKeys(); return Object.entries(currentSubmission().series).filter(([id])=>id===r||o.includes(id)); };
 const emptyThresholds = () => ({range:{},spike:{},roc:{},flatline:{}});
 // The unit the reviewer chose for a series, or its recorded unit.
 const unitFor = id => units[seriesKey(id)] || seriesById(id).unit;
@@ -537,26 +526,24 @@ function setReviewBusy(busy) {
     $(b).disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||needsAll;
   }
 }
-function buildReviewedOptions() {
-  const id=loadedSubmission, box=$('reviewed-options'); box.replaceChildren();
-  const names=id?seriesNames(id):[], done=new Set(id?readReview(id).reviewedParameters||[]:[]);
-  $('reviewed-picker').hidden=!names.length;
-  for (const [key,name] of names) {
-    const label=document.createElement('label'); label.className='parameter-option';
-    const check=document.createElement('input'); check.type='checkbox'; check.value=key; check.checked=done.has(key);
-    check.setAttribute('aria-label','Reviewed: '+name);
-    const text=document.createElement('span'); text.textContent=name;
-    check.onchange=()=>{
-      saveReviewed(key,check.checked);
-    };
-    label.appendChild(check); label.appendChild(text); box.appendChild(label);
-  }
+function renderReviewed() {
+  const id=loadedSubmission, key=reviewedKey();
+  $('reviewed-picker').hidden=!id||!key;
+  $('reviewed').checked=!!id&&!!key&&(readReview(id).reviewedParameters||[]).includes(key);
+}
+function buildParameterSelect() {
+  const id=loadedSubmission, select=$('parameter'), done=new Set(id?readReview(id).reviewedParameters||[]:[]);
+  select.innerHTML='';
+  for (const [key,name] of id?seriesNames(id):[]) select.add(new Option(name+(done.has(key)?' \u2713':''),key));
+  if (id) select.value=reviewedKey();
+  select.disabled=!id;
 }
 function saveReviewed(key,on) {
   if (!loadedSubmission) return;
   const review=readReview(loadedSubmission), set=new Set(review.reviewedParameters||[]);
   if (on) set.add(key); else set.delete(key);
   review.reviewedParameters=[...set];
+  buildParameterSelect(); renderReviewed();
   scheduleSave(loadedSubmission,0);
   message('review-message',reviewStatus(review),!!review._error);
   setReviewBusy(false);
@@ -577,50 +564,38 @@ function openParameterOptions(focus=false) {
   if (focus&&parameterChecks.length) parameterChecks[0].focus();
 }
 function parameterSummary() {
-  const selected=selectedParameters(), labels=selected.map(p=>parameterEntry(p)[1].label);
-  $('parameter-toggle').textContent=labels.length===0?'Choose parameters':labels.length<3?labels.join(', '):labels.length+' parameters';
-  $('parameter-toggle').setAttribute('aria-label','Parameter, '+labels.length+' selected'+(labels.length?': '+labels.join(', '):''));
+  const labels=plottedEntries().map(([,s])=>s.label);
+  $('parameter-toggle').textContent=labels.length===0?'Plot parameters':labels.length<3?labels.join(', '):labels.length+' parameters';
+  $('parameter-toggle').setAttribute('aria-label','Plot parameters, '+labels.length+' selected'+(labels.length?': '+labels.join(', '):''));
   $('parameter-toggle').title=labels.join(', ');
 }
 function buildParameterOptions() {
-  const box=$('parameter-options'); box.innerHTML=''; parameterChecks=[];
-  for (const parameter of availableParameters()) {
-    const s=parameterEntry(parameter)[1];
+  const box=$('parameter-options'), review=reviewedKey(), plotted=plottedEntries().map(([id])=>id);
+  box.innerHTML=''; parameterChecks=[];
+  $('parameter-picker').hidden=!review;
+  for (const [key,name] of loadedSubmission?seriesNames(loadedSubmission):[]) {
     const label=document.createElement('label'); label.className='parameter-option';
-    const check=document.createElement('input'); check.type='checkbox'; check.value=parameter;
-    check.checked=selectedParameters().includes(parameter);
+    const check=document.createElement('input'); check.type='checkbox'; check.value=key;
+    check.checked=plotted.includes(key); check.disabled=key===review;
     check.onchange=()=>{
-      selections[$('submission').value]=parameterChecks.filter(c=>c.checked).map(c=>c.value);
-      parameterSummary(); syncTests();
+      selections[$('submission').value]=parameterChecks.filter(c=>c.checked&&!c.disabled).map(c=>c.value);
+      parameterSummary(); draw();
     };
-    const text=document.createElement('span'); text.textContent=s.label+' ('+s.unit+')';
+    const text=document.createElement('span'); text.textContent=name;
     label.appendChild(check); label.appendChild(text); box.appendChild(label); parameterChecks.push(check);
   }
   parameterSummary();
 }
 function renderTabs() {
-  const chosen=chosenParameter(),panel=$('threshold-panel');
+  const chosen=reviewedKey(),panel=$('threshold-panel');
+  $('test-picker').hidden=!chosen;
   $('threshold-wrap').hidden=!chosen;
   panel.replaceChildren();
-  if (chosen) panel.appendChild(buildEditor(parameterEntry(chosen)[0]));
+  if (chosen) panel.appendChild(buildEditor(chosen));
 }
-function buildTestOptions() {
-  const box=$('test-options'); box.replaceChildren();
-  const chosen=chosenParameter();
-  const items=[['','None']].concat(selectedParameters().map(parameter=>{const series=parameterEntry(parameter)[1];return [parameter,series.label+' ('+series.unit+')'];}));
-  for (const [parameter,name] of items) {
-    const label=document.createElement('label'); label.className='parameter-option';
-    const radio=document.createElement('input'); radio.type='radio'; radio.className='round-check'; radio.name='test-choice'; radio.value=parameter; radio.checked=parameter===chosen;
-    const text=document.createElement('span'); text.textContent=name;
-    label.appendChild(radio); label.appendChild(text);
-    radio.onchange=()=>{ if (!radio.checked) return; testChoice[$('submission').value]=parameter; renderTabs(); draw(); };
-    box.appendChild(label);
-  }
-}
-function syncTests() {
-  $('test-picker').hidden=!selectedParameters().length;
-  if (testChoice[$('submission').value]&&!chosenParameter()) testChoice[$('submission').value]='';
-  buildTestOptions(); renderTabs(); draw();
+// The parameter under review changed: its tests, table and unit follow, other overlays stay.
+function syncReview() {
+  renderReviewed(); buildParameterOptions(); renderTabs(); draw();
 }
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function dayParts(iso) {
@@ -651,14 +626,12 @@ function renderHeader() { $('plot-title').replaceChildren(...titleNodes(currentS
 function showSubmission() {
   for (const ui of Object.values(periodUi)) for (const state of Object.values(ui)) {state.on=false;state.start='';state.end='';}
   message('app-message',''); message('review-message','');closeParameterOptions();
-  const id=$('submission').value, available=availableParameters();
-  if (!Object.prototype.hasOwnProperty.call(selections,id)) selections[id]=available.slice();
-  selections[id]=selections[id].filter(p=>available.includes(p));
+  const id=$('submission').value;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
   message('review-message',reviewStatus(review),!!review._error);
   setReviewBusy(false);
-  renderHeader(); renderRemoval(); buildReviewedOptions(); buildParameterOptions(); syncTests();
+  renderHeader(); renderRemoval(); buildParameterSelect(); syncReview();
 }
 let loadToken=0;
 async function selectSubmission() {
@@ -820,7 +793,7 @@ function plotSpec(entries) {
     uirevision:$('submission').value,autosize:true
   };
   const traces=[];
-  const legendId=(entries.find(([,s])=>testsEnabled(s.parameter))||[])[0];
+  const legendId=(entries.find(([id])=>testsEnabled(id))||[])[0];
   const zones=[...new Set(entries.flatMap(([,s])=>s.zones))];
   const timeTitle=zones.length===1?'Logger time ('+zones[0]+')':'Logger local time';
   const stamps=entries.flatMap(([,s])=>s.timestamps).filter(Boolean);
@@ -870,7 +843,7 @@ function plotSpec(entries) {
     for (const [test,label,color] of [['range','Range','#7b3fbf'],['spike','Spike','#e08a00'],['roc','Rate of change','#c4161c'],['flatline','Flatline','#1b8a5a']]) {
       for (const [code,severity,symbol,size] of [[3,'suspect','circle',7],[4,'fail','x',9]]) {
         const indices=Array.from(flags[test],(_,i)=>i).filter(i=>flags[test][i]===code&&!removed[i]&&!kept[i]);
-        traces.push({...common,showlegend:id===legendId,visible:testsEnabled(s.parameter),x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
+        traces.push({...common,showlegend:id===legendId,visible:testsEnabled(id),x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
           marker:{color,size,symbol,opacity:code===3?.75:1},selected:{marker:{opacity:code===3?.75:1}},unselected:{marker:{opacity:code===3?.75:1}},text:indices.map(i=>texts[i]),hovertemplate:hover});
       }
     }
@@ -928,6 +901,8 @@ $('submission').onchange=selectSubmission;
 $('site').onchange=()=>afterChoice(renderYears);
 $('year').onchange=()=>afterChoice(renderSubmissionChoices);
 $('status-filter').onchange=()=>afterChoice(renderSubmissionChoices);
+$('parameter').onchange=()=>{reviewChoice[$('submission').value]=$('parameter').value;syncReview();};
+$('reviewed').onchange=()=>{ if (reviewedKey()) saveReviewed(reviewedKey(),$('reviewed').checked); };
 $('parameter-toggle').onclick=()=>{if($('parameter-options').hidden)openParameterOptions();else closeParameterOptions();};
 $('parameter-toggle').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();openParameterOptions(true);}};
 $('parameter-options').onkeydown=e=>{

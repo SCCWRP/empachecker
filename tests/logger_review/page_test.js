@@ -154,33 +154,47 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(texts('submission'), ['Choose submission', '1729879198 · troll · Not reviewed']);
   ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
 
-  // Reviewed checkboxes: one per series, buttons wait for all of them, state is saved with the draft
+  // Parameter select + one Reviewed checkbox: buttons wait for every parameter, state is saved with the draft
   state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
-  const reviewedBoxes = () => app.ids['reviewed-options'].children.map(l => l.children[0]);
+  const reviewedBox = () => app.ids.reviewed;
+  const pick = key => { app.ids.parameter.value = key; app.ids.parameter.onchange(); };
+  const optTexts = () => app.ids.parameter.options.map(o => o.text);
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
+  assert.equal(app.ids.parameter.tagName, 'SELECT');
+  assert.deepEqual(app.ids.parameter.options.map(o => o.value), FIRST_KEYS);
+  assert.deepEqual(optTexts(), names);
+  assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
   assert.equal(app.ids['reviewed-picker'].hidden, false);
-  assert.deepEqual(app.ids['reviewed-options'].children.map(l => l.children[1].textContent), names);
-  assert.deepEqual(reviewedBoxes().map(b => b.value), FIRST_KEYS);
-  assert(reviewedBoxes().every(b => b.type === 'checkbox' && b.checked === false));
+  assert.equal(reviewedBox().checked, false);
+  assert(/<label id="reviewed-picker"[^>]*>\s*<input id="reviewed" type="checkbox"><span>Reviewed<\/span>/.test(html));
   assert.equal(app.ids['review-message'].textContent, 'Review every parameter before finalizing: ' + names.join(', ') + '.');
   assert.equal(app.ids.finalize.disabled, true); assert.equal(app.ids['finalize-qa'].disabled, true);
   assert.equal(app.ids.reject.disabled, false, 'reject does not need every parameter reviewed');
-  for (const [i, b] of reviewedBoxes().entries()) {
-    b.checked = true; b.onchange(); await sleep(20);
+  for (const [i, key] of FIRST_KEYS.entries()) {
+    pick(key);
+    assert.equal(app.ids.parameter.value, key);
+    assert.equal(reviewedBox().checked, false, 'the checkbox follows the selected parameter');
+    reviewedBox().checked = true; reviewedBox().onchange(); await sleep(20);
+    assert.equal(app.ids.parameter.value, key, 'selection survives the label update');
+    assert.deepEqual(optTexts(), names.map((n, j) => j <= i ? n + ' \u2713' : n));
     const left = names.slice(i + 1);
     assert.equal(app.ids.finalize.disabled, left.length > 0); assert.equal(app.ids['finalize-qa'].disabled, left.length > 0);
     assert(left.length ? app.ids['review-message'].textContent.endsWith('before finalizing: ' + left.join(', ') + '.') : !app.ids['review-message'].textContent.includes('Review every parameter'));
   }
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS);
   assert.equal(puts(app).length, names.length);
-  reviewedBoxes()[0].checked = false; reviewedBoxes()[0].onchange(); await sleep(20);
+  pick(FIRST_KEYS[0]); assert.equal(reviewedBox().checked, true);
+  reviewedBox().checked = false; reviewedBox().onchange(); await sleep(20);
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
+  assert.equal(optTexts()[0], names[0]);
   assert.equal(app.ids.finalize.disabled, true);
   // reopening restores the saved ticks
   state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
-  assert.deepEqual(reviewedBoxes().map(b => b.checked), FIRST_KEYS.map((k, i) => i === 0));
+  assert.deepEqual(optTexts(), names.map((n, j) => j === 0 ? n + ' \u2713' : n));
+  assert.equal(reviewedBox().checked, true);
+  pick(FIRST_KEYS[1]); assert.equal(reviewedBox().checked, false);
   assert.equal(app.ids.finalize.disabled, true);
-  ok('reviewed checkboxes per series gate Finalize buttons, save with the draft and restore');
+  ok('parameter select and one Reviewed checkbox gate Finalize buttons, save with the draft and restore');
 
   // server refusal is shown as the message
   state = { review: reviewedReview, postError: { status: 409, json: { error: { code: 'parameters_not_reviewed', message: 'Review every parameter before finalizing: Salinity.' } } } };
@@ -303,40 +317,55 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const removedLine = first.text[1].split('<br>').slice(1).filter(l => l.startsWith(entries[0][0] + ':'));
   assert.equal(removedLine.length, 0);
   ok('hover shows only the timestamp and plotted values, removed readings omitted');
-  // single choice test picker
+  // the Parameter select is the single parameter under review; the plot picker only adds overlays
   state = {}; app = await bootOpen(makeRoutes(state));
-  // the QC test picker is a single-choice radio group, not tabs
-  assert(!/test-tab/.test(html) && /id="test-options"[^>]*role="radiogroup"/.test(html) && !/id="test-options"[^>]*role="tab/.test(html));
-  const radios = () => app.ids['test-options'].children.map(l => l.children[0]);
-  const labels = () => app.ids['test-options'].children.map(l => l.children[1].textContent);
-  const choose = v => { const r = radios().find(x => x.value === v); radios().forEach(x => { x.checked = false; }); r.checked = true; r.onchange(); };
+  assert(!/test-options|test-label|round-check|radiogroup|testChoice/.test(html));
+  const pkeys = FIRST_KEYS, k0 = pkeys[0], k1 = pkeys[1], k2 = pkeys[2];
+  assert(pkeys.length >= 3);
   const traces = () => JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).traces.map(t=>({uid:t.uid,visible:t.visible,showlegend:t.showlegend}))')));
-  const params = app.get('selectedParameters()');
-  assert.equal(radios().length, params.length + 1);
-  assert.equal(labels()[0], 'None'); assert(radios().every(r => r.type === 'radio'));
-  assert.deepEqual(radios().filter(r => r.checked).map(r => r.value), ['']);
-  assert.equal(app.ids['threshold-wrap'].hidden, true);
-  const uids0 = traces().map(t => t.uid);
-  assert(traces().every(t => t.uid.endsWith('|readings') || t.visible === false));
-  choose(params[0]);
-  assert.deepEqual(radios().map(r => r.checked), radios().map(r => r.value === params[0]));
+  const serKey = param => app.get(`Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='${param}')[0]`);
+  const plotted = () => app.get('plottedEntries().map(([id])=>id)');
+  const plotChecks = () => app.ids['parameter-options'].children.map(l => l.children[0]);
+  const plotNames = () => app.ids['parameter-options'].children.map(l => l.children[1].textContent);
+  const toggle = key => { const c = plotChecks().find(x => x.value === key); c.checked = !c.checked; c.onchange(); };
+  // defaults: first series under review and the only one plotted, thresholds shown for it
+  assert.equal(app.ids.parameter.value, k0);
+  assert.deepEqual(plotted(), [k0]);
+  assert.equal(app.ids['parameter-picker'].hidden, false);
+  assert(/<label id="parameter-label" for="parameter-toggle">Plot parameters<\/label>/.test(html));
+  assert(html.indexOf('id="parameter-picker"') > html.indexOf('id="plot-title"') && html.indexOf('id="parameter-picker"') < html.indexOf('id="plot"'), 'plot picker sits in the plot header');
+  assert.deepEqual(plotNames(), names);
+  assert.deepEqual(plotChecks().map(c => c.checked), pkeys.map(k => k === k0));
+  assert.deepEqual(plotChecks().map(c => c.disabled), pkeys.map(k => k === k0));
+  assert.equal(app.ids['parameter-toggle'].textContent, names[0]);
   assert.equal(app.ids['threshold-wrap'].hidden, false);
+  assert.equal(app.ids['threshold-panel'].children.length, 1);
   const markers = () => traces().filter(t => !t.uid.endsWith('|readings'));
   const vis = () => [...new Set(markers().filter(t => t.visible).map(t => t.uid.split('|').slice(0,-2).join('|')))];
-  const serKey = param => app.get(`parameterEntry('${param}')[0]`);
-  assert.deepEqual(vis(), [serKey(params[0])]);
-  assert.deepEqual(traces().map(t => t.uid), uids0);
   const legend = () => [...new Set(markers().filter(t => t.showlegend).map(t => t.uid.split('|').slice(0,-2).join('|')))];
-  assert.deepEqual(legend(), [serKey(params[0])]);
+  assert.deepEqual(vis(), [k0]);
+  assert.equal(app.get('Object.keys(reviewChoice).length'), 0);
+  // an overlay is plotted with its own line but has no test markers
+  toggle(k1);
+  assert.deepEqual(plotted(), [k0, k1]);
+  assert.deepEqual(traces().filter(t => t.uid.endsWith('|readings')).map(t => t.uid), [k0 + '|readings', k1 + '|readings']);
+  assert.deepEqual(vis(), [k0]); assert.deepEqual(legend(), [k0]);
+  assert.equal(app.ids['parameter-toggle'].textContent, names[0] + ', ' + names[1]);
   const table = () => app.ids['threshold-panel'].children[0];
   assert.equal(app.ids['threshold-panel'].children.length, 1);
-  // edit survives switching, reset only the chosen one
-  const k0 = serKey(params[0]), k1 = serKey(params[1]);
+  // changing the parameter under review keeps the overlay, moves markers, table and the locked checkbox
   const def = (k, f) => app.get(`seriesById('${k}').defaults.range.${f}`);
   app.get(`thresholdsFor('${k0}').range.fail_max = 111; thresholdsFor('${k1}').range.fail_max = 222;`);
-  choose(params[1]);
-  assert.deepEqual(vis(), [k1]);
-  choose(params[0]);
+  toggle(k2);
+  pick(k1);
+  assert.deepEqual(plotted(), [k1, k2]);   // the old parameter under review leaves the plot, chosen overlays stay
+  assert.deepEqual(vis(), [k1]); assert.deepEqual(legend(), [k1]);
+  assert.deepEqual(plotChecks().map(c => c.disabled), pkeys.map(k => k === k1));
+  assert.deepEqual(plotChecks().map(c => c.checked), pkeys.map(k => k === k1 || k === k2));
+  pick(k0);
+  assert.deepEqual(plotted(), [k0, k1, k2]); assert.deepEqual(vis(), [k0]);
+  toggle(k2);
+  // edit survives switching, reset only the parameter under review
   assert.equal(app.get(`thresholdsFor('${k0}').range.fail_max`), 111);
   const resetBtn = table().children[2].children[0];
   resetBtn.onclick(); await sleep(750);
@@ -346,7 +375,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // unit selector: converts the thresholds, redraws the flags, labels the axis, saves and restores
   {
     const kp = serKey('pressure');
-    choose('pressure');
+    pick(kp);
     const ps = JSON.parse(JSON.stringify(app.get(`seriesById('${kp}')`)));
     const select = () => table().children[0].children[1];
     assert.equal(table().children[0].children[0].textContent, 'Unit');
@@ -398,34 +427,38 @@ const ok = (name) => { passed++; console.log('ok', name); };
     app = await bootOpen(makeRoutes(state));
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_max`), 1500);
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), ps.defaults_by_unit.mbar.range.fail_min);
-    choose('pressure');
+    pick(kp);
     assert.equal(select().value, 'mbar');
     assert(axisTitles().includes('Pressure (mbar, recorded as cmH2O)'));
     // a recorded unit that is not in the options is still offered
     const odd = JSON.parse(JSON.stringify(payload('1770678690')));
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
     const oddApp = await bootOpen((m, u, b) => (m === 'GET' && /submissions\/\d+$/.test(u)) ? { status: 200, json: { submission: odd, review: reviewedReview } } : makeRoutes({})(m, u, b));
-    oddApp.get(`testChoice[$('submission').value]='pressure'; renderTabs();`);
+    oddApp.ids.parameter.value = oddApp.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]"); oddApp.ids.parameter.onchange();
     assert.deepEqual(oddApp.ids['threshold-panel'].children[0].children[0].children[1].options.map(o => o.value), ['dbar', 'cmH2O']);
-    state = {}; app = await bootOpen(makeRoutes(state));
-    choose('');
   }
   ok('unit selector converts thresholds, redraws, labels the axis, saves and restores the unit');
-  // None hides markers and table
-  choose('');
-  assert.equal(app.ids['threshold-wrap'].hidden, true); assert.equal(vis().length, 0);
-  assert.equal(app.ids['threshold-panel'].children.length, 0);
-  // removing the chosen parameter from the dropdown falls back to None
-  choose(params[1]);
-  const check = app.ids['parameter-options'].children.map(l => l.children[0]).find(c => c.value === params[1]);
-  check.checked = false; check.onchange();
-  assert.deepEqual(radios().filter(r => r.checked).map(r => r.value), ['']);
-  assert.equal(radios().length, params.length);
-  check.checked = true; check.onchange();
-  assert.deepEqual(radios().filter(r => r.checked).map(r => r.value), ['']);
+  // the reviewed parameter cannot be dropped from the plot, overlays can
+  state = {}; app = await bootOpen(makeRoutes(state));
+  pick(k1);
+  assert.equal(plotChecks().find(c => c.value === k1).disabled, true);
+  toggle(k0);
+  assert.deepEqual(plotted(), [k0, k1]);
+  toggle(k0);
+  assert.deepEqual(plotted(), [k1]);
+  assert.equal(app.ids['parameter-toggle'].textContent, names[1]);
+  toggle(k0);
+  // the locked reviewed parameter is not stored as an overlay
+  assert.equal(app.get(`overlayKeys().includes('${k1}')`), false);
+  // plot parameters are per submission: another submission opens with its first series only
+  await choose(app, IDS[1]); await sleep(20);
+  assert.equal(app.ids.parameter.value, Object.keys(payload(IDS[1]).series)[0]);
+  assert.equal(plotted().length, 1);
+  await choose(app, IDS[0]); await sleep(20);
+  assert.equal(app.ids.parameter.value, k1); assert.deepEqual(plotted(), [k0, k1]);
   // remember per submission, nothing sent to the backend
-  assert(!app.calls.some(c => JSON.stringify(c.body || {}).includes('testChoice')));
-  ok('single choice test picker');
+  assert(!app.calls.some(c => /reviewChoice|selections|testChoice/.test(JSON.stringify(c.body || {}))));
+  ok('Parameter select drives tests, thresholds and unit; plot picker adds overlays');
   // Review Panel top: switch, two period buttons, lists
   assert(!/id="remove-period"[^>]*type="checkbox"|id="keep-period"[^>]*type="checkbox"/.test(html));
   assert(/<input id="remove-fails" class="switch" type="checkbox" role="switch">/.test(html));
@@ -433,7 +466,6 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/<label class="switch-row" for="remove-fails"><span>Remove failing points<\/span>/.test(html));
   assert(/class="group-label">Periods</.test(html));
   assert(!/Remove all points that fail|Remove points within the period|Mark points within the period/.test(html));
-  assert(radios().every(r => r.className === 'round-check'));
   state = {}; app = await bootOpen(makeRoutes(state));
   const dragmode = () => app.get('plotSpec(plottedEntries()).layout.dragmode');
   const btn = id => app.ids[id];
@@ -511,7 +543,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(L.margin.b >= 130 && L.legend.y <= -0.22);
   ok('legend size');
   // axis slots, double click, instruction line (no Reset zoom button)
-  assert.equal(L.margin.l, 92 * Math.ceil(app.get('plottedEntries().length') / 2));
+  // the plot picker adds overlays, so three series are plotted here
+  app.ids.submission.value = '1770678690'; await app.get('selectSubmission()');
+  toggle(pkeys[1]); toggle(pkeys[2]);
+  const L3 = JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout')));
+  assert.equal(app.get('plottedEntries().length'), 3);
+  assert.equal(L.margin.l, 92);
+  assert.equal(L3.margin.l, 92 * 2);
   const two = JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries().slice(0,3)).layout')));
   assert.equal(two.margin.l, 184); assert.equal(two.margin.r, 92);
   assert.equal(two.yaxis2.shift, 0); assert.equal(two.yaxis3.shift, -92);
