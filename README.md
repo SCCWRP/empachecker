@@ -69,13 +69,13 @@ narrows the Submission ID list). `GET /logger-review/api/submissions` adds `site
 `sensorType` and `years` to each item, computed by `Store.submission_sites` from the raw rows of the page of
 ids returned (cost grows with the number of raw rows of those ids, so it is cheap for the 5 test submissions).
 
-Each series has a Unit selector above its threshold table (the recorded unit first, then the other
-allowed units from the checker's `lu_*_unit` tables). Picking a unit treats the values as recorded in it:
-the server sends `defaults_by_unit` (built with `thresholds_for_raw`, so the page does no unit math), the
-thresholds are replaced by the converted defaults and the flags and axis label update at once. The chosen
-unit is saved as a `unit` key in that series' block of the draft's `thresholds` and finalization runs the QC
-with it; the app never writes the raw or unit review tables for it. Clicking Finalize this parameter with a unit that differs
-from the recorded one calls `POST /logger-review/api/submissions/<sid>/unit-change`, which emails an UPDATE script for
+Each series has a unit question above its threshold table: answer Yes and pick a unit (the recorded unit first,
+then the other allowed units from the checker's `lu_*_unit` tables) to request a unit change. The request is emailed
+to the data manager and does not change thresholds, flags, the plot or the data: the page keeps the recorded unit
+and the thresholds as reviewed, and finalization ignores the choice. The choice is saved only as a `unit` key in
+that series' block of the draft's `thresholds` (No clears it); the app never writes the raw or unit review tables
+for it. Clicking Finalize this parameter with a unit that differs from the recorded one calls
+`POST /logger-review/api/submissions/<sid>/unit-change`, which emails an UPDATE script for
 `sde.tbl_wq_logger_raw` (to `duyn@sccwrp.org`, or app config `LOGGER_REVIEW_UNIT_EMAIL`) through the checker's mail
 settings, once per series and unit (recorded as `unit_request_sent` in the draft thresholds).
 

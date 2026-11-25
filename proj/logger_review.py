@@ -5,9 +5,9 @@ marks periods, and finalizes, asks for another QA, or rejects. Sign-in is an all
 a shared password whose PBKDF2 hash is LOGGER_REVIEW_PASSWORD_HASH in proj/config/config.json. Review writes touch only sde.tbl_wq_logger_review, sde.tbl_wq_logger_review_period
 and sde.tbl_wq_logger_final (see logger_review_lib/store.py). Raw data is never edited.
 
-The page's unit selector lets a reviewer pick the unit a series was really recorded in; the chosen
-unit is saved in the draft's thresholds (the raw table and the unit review table are not written by
-the review). Finalizing the parameter emails the data manager an UPDATE script for the raw table (see
+The page's unit question lets a reviewer request another unit for a series; the choice is only
+recorded in the draft's thresholds and changes no threshold, flag or removal (the raw table and the
+unit review table are not written by the review). Finalizing the parameter emails the data manager an UPDATE script for the raw table (see
 unit_change_request and logger_review_lib/unit_change.py). logger_review_lib/unit_review.py flags
 series whose mean is 10x or more away from the usual mean for the same parameter and unit.
 """

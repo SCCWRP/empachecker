@@ -410,16 +410,18 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.get(`thresholdsFor('${k0}').range.fail_max`), def(k0, 'fail_max'));
   assert.equal(app.get(`thresholdsFor('${k1}').range.fail_max`), 222);
   assert.equal(puts(app).pop().body.thresholds[k1].range.fail_max, 222);
-  // unit question in the Review panel: Yes shows the select that converts the thresholds, redraws the flags, labels the axis, saves and restores; No reverts
+  // unit question in the Review panel: the choice is only recorded; thresholds, flags, axis and messages do not change
   {
     const kp = serKey('pressure');
     pick(kp);
     const ps = JSON.parse(JSON.stringify(app.get(`seriesById('${kp}')`)));
+    assert(!('defaults_by_unit' in ps));
     const select = () => app.ids['unit-select'];
     const answer = yes => { app.ids['unit-yes'].checked = yes; app.ids['unit-no'].checked = !yes; (yes ? app.ids['unit-yes'] : app.ids['unit-no']).onchange(); };
     const reviewHtml = html.slice(html.indexOf('<aside id="review"'));
     assert(/Do you want to update the unit\?/.test(reviewHtml) && !html.slice(0, html.indexOf('<aside id="review"')).includes('id="unit-select"'), 'the question is in the Review panel');
     assert(/type="radio" name="update-unit" value="no" checked>/.test(reviewHtml) && /type="radio" name="update-unit" value="yes">/.test(reviewHtml), 'Yes / No radios, No by default');
+    assert(!/defaultsFor|defaults_by_unit|No conversion/.test(html), 'the page has no unit conversion');
     assert.equal(app.ids['unit-question'].hidden, false);
     assert.equal(app.ids['unit-no'].checked, true); assert.equal(app.ids['unit-yes'].checked, false);
     assert.equal(app.ids['unit-field'].hidden, true, 'select hidden while the answer is No');
@@ -431,71 +433,63 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(select().options[0].text, 'cmH2O (recorded)'); assert.equal(select().value, 'cmH2O');
     const fails = () => app.get(`(() => { const s = seriesById('${kp}'); const f = QC.run({...s, x: Float64Array.from(s.x, v => v === null ? NaN : v)}, thresholdsFor('${kp}')); return Array.from(QC.worst(f)).filter(v => v === 4).length; })()`);
     const axisTitles = () => Object.entries(JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout')))).filter(([n, v]) => /^yaxis/.test(n)).map(([, v]) => v.title.text);
+    const hover = () => JSON.stringify(app.get('plotSpec(plottedEntries()).traces.map(t => [t.text, t.hovertemplate])'));
+    const firstValue = () => table().children[1].children[1].children[0].children[1].children[0].value;
+    app.ids['app-message'].textContent = '';
     assert.equal(fails(), 44);
-    assert(axisTitles().includes('raw_pressure (cmH2O)'));
-    app.get(`thresholdsFor('${kp}').range.fail_max = 1`);
+    app.get(`thresholdsFor('${kp}').range.fail_max = 1500`);   // a reviewer edit
+    const edited = JSON.parse(JSON.stringify(app.get(`thresholdsFor('${kp}')`)));
+    const failsBefore = fails(), hoverBefore = hover(), valueBefore = firstValue();
     select().value = 'kPa'; select().onchange(); await sleep(30);
-    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults_by_unit.kPa);   // edits replaced by the converted defaults
-    assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), 1040 / 10.1972);
-    assert.equal(fails(), 360);
-    assert(axisTitles().includes('raw_pressure (kPa, recorded as cmH2O)'));
+    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), edited, 'the edit survives the unit choice');
+    assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), ps.defaults.range.fail_min, 'no converted numbers');
+    assert.equal(fails(), failsBefore);
+    assert(axisTitles().includes('raw_pressure (cmH2O)'), 'axis keeps the recorded unit');
+    assert.equal(hover(), hoverBefore);
+    assert.equal(firstValue(), valueBefore);
     assert.equal(app.ids['app-message'].textContent, '');
-    assert.equal(table().children[1].children[1].children[0].children[1].children[0].value, String(ps.defaults_by_unit.kPa.range.suspect_min));   // table shows converted numbers
-    assert.equal(puts(app).at(-1).body.thresholds[kp].unit, 'kPa');
-    assert.deepEqual(puts(app).at(-1).body.thresholds[kp].range, ps.defaults_by_unit.kPa.range);
-    assert(!('unit' in puts(app).at(-1).body.thresholds[Object.keys(puts(app).at(-1).body.thresholds).find(k => k !== kp)]));
+    const last = () => puts(app).at(-1).body.thresholds;
+    assert.equal(last()[kp].unit, 'kPa'); assert.deepEqual(last()[kp].range, edited.range);
+    assert(!('unit' in last()[Object.keys(last()).find(k => k !== kp)]));
     assert.equal(app.get(`unitFor('${kp}')`), 'kPa'); assert.equal(select().value, 'kPa');
-    // an edit after a unit change is kept and the unit stays
-    app.get(`thresholdsFor('${kp}').range.fail_max = 160`);
-    assert.equal(app.get(`collectThresholds('${app.get("$('submission').value")}')['${kp}'].unit`), 'kPa');
-    // no conversion: a real message and no thresholds
+    // a unit with no known conversion changes nothing either
     select().value = 'bar'; select().onchange(); await sleep(30);
-    assert.equal(app.ids['app-message'].textContent, 'No conversion for bar, thresholds cleared');
-    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), { range: {}, spike: {}, roc: {}, flatline: {} });
-    assert.equal(fails(), 0);
-    assert.equal(puts(app).at(-1).body.thresholds[kp].unit, 'bar');
-    // back to the recorded unit: defaults, no unit in the saved block
-    select().value = 'cmH2O'; select().onchange(); await sleep(30);
     assert.equal(app.ids['app-message'].textContent, '');
-    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults); assert.equal(fails(), 44);
-    assert(!('unit' in puts(app).at(-1).body.thresholds[kp]));
-    assert(axisTitles().includes('raw_pressure (cmH2O)'));
-    // Reset thresholds keeps the chosen unit
-    select().value = 'mbar'; select().onchange(); await sleep(30);
-    app.get(`thresholdsFor('${kp}').range.fail_max = 5`);
+    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), edited); assert.equal(fails(), failsBefore);
+    assert.equal(last()[kp].unit, 'bar');
+    // Reset thresholds restores the recorded-unit defaults and keeps the choice
     table().children[2].children[0].onclick(); await sleep(30);
-    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults_by_unit.mbar);
-    assert.equal(puts(app).at(-1).body.thresholds[kp].unit, 'mbar');
-    // No reverts to the recorded unit: defaults back, select hidden, saved without a unit, axis and message restored
-    app.ids['app-message'].textContent = 'stale';
+    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults);
+    assert.equal(last()[kp].unit, 'bar');
+    // No clears the choice, nothing else changes
+    app.ids['app-message'].textContent = '';
     answer(false); await sleep(30);
     assert.equal(app.ids['unit-field'].hidden, true); assert.equal(app.ids['unit-no'].checked, true);
     assert.equal(app.get(`unitFor('${kp}')`), 'cmH2O');
     assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults); assert.equal(fails(), 44);
-    assert(!('unit' in puts(app).at(-1).body.thresholds[kp]));
+    assert(!('unit' in last()[kp]));
     assert(axisTitles().includes('raw_pressure (cmH2O)'));
     assert.equal(app.ids['app-message'].textContent, '');
-    assert.equal(table().children[1].children[1].children[0].children[1].children[0].value, String(ps.defaults.range.suspect_min));
     // Yes again keeps the recorded unit until one is chosen; the answer is remembered per parameter
     answer(true); assert.equal(select().value, 'cmH2O');
     pick(serKey('h2otemp')); assert.equal(app.ids['unit-no'].checked, true); assert.equal(app.ids['unit-field'].hidden, true);
     pick(kp); assert.equal(app.ids['unit-yes'].checked, true); assert.equal(app.ids['unit-field'].hidden, false);
     answer(false);
-    // reopening restores the saved unit with its converted thresholds, and a saved edit on top
+    // reopening restores the saved unit with the default thresholds, and a saved edit on top
     state = { review: { ...emptyReview, exists: true, thresholds: { [kp]: { unit: 'mbar' } } } };
     app = await bootOpen(makeRoutes(state));
     assert.equal(app.get(`unitFor('${kp}')`), 'mbar');
-    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults_by_unit.mbar);
+    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults);
     state = { review: { ...emptyReview, exists: true, thresholds: { [kp]: { unit: 'mbar', range: { fail_max: 1500 } } } } };
     app = await bootOpen(makeRoutes(state));
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_max`), 1500);
-    assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), ps.defaults_by_unit.mbar.range.fail_min);
+    assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), ps.defaults.range.fail_min);
     pick(kp);
     assert.equal(app.ids['unit-yes'].checked, true, 'a saved non-recorded unit opens with Yes');
     assert.equal(app.ids['unit-no'].checked, false);
     assert.equal(app.ids['unit-field'].hidden, false);
     assert.equal(select().value, 'mbar');
-    assert(axisTitles().includes('raw_pressure (mbar, recorded as cmH2O)'));
+    assert(axisTitles().includes('raw_pressure (cmH2O)'));
     // a recorded unit that is not in the options is still offered
     const odd = JSON.parse(JSON.stringify(payload('1770678690')));
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
@@ -504,7 +498,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.deepEqual(oddApp.ids['unit-select'].options.map(o => o.value), ['dbar', 'cmH2O']);
     assert.equal(oddApp.ids['unit-no'].checked, true);
   }
-  ok('unit question: No by default, Yes shows the select that converts thresholds, redraws, labels the axis and saves; No reverts; a saved unit opens with Yes');
+  ok('unit question: only records the choice; thresholds, flags, axis and messages stay; No clears it; a saved unit opens with Yes');
   // Finalize this parameter with a changed unit asks the server to email the unit change SQL, once
   {
     const unitPosts = a => a.calls.filter(c => c.url.endsWith('/unit-change'));

@@ -182,7 +182,7 @@
       <li>Choose an estuary, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. A check mark in the Parameter dropdown shows a finalized parameter. Click Finalize this parameter in the Review Panel when you finish it, or Reopen this parameter to change it again.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
-      <li>In the Review Panel, answer Yes to Do you want to update the unit? to pick another unit for the parameter under review. Its default thresholds are converted to that unit. Answer No to go back to the recorded unit.</li>
+      <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good still works by dragging across the plot.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
@@ -325,19 +325,13 @@ const overlayKeys = () => (selections[$('submission').value]||[]).filter(k=>k!==
 const testsEnabled = id => id===reviewedKey();
 const plottedEntries = () => { const r=reviewedKey(),o=overlayKeys(); return Object.entries(currentSubmission().series).filter(([id])=>id===r||o.includes(id)); };
 const emptyThresholds = () => ({range:{},spike:{},roc:{},flatline:{}});
-// The unit the reviewer chose for a series, or its recorded unit.
+// The unit the reviewer chose for a series (only recorded for the unit change email), or its recorded unit.
 // The unit a change request email was sent for, per 'submission|series key' (saved in the draft as unit_request_sent).
 const unitRequested = {};
 const unitFor = id => units[seriesKey(id)] || seriesById(id).unit;
-// Default thresholds in a unit, converted by the server. A unit with no conversion has none.
-function defaultsFor(series,unit) {
-  if (unit===series.unit) return series.defaults;
-  return (series.defaults_by_unit&&series.defaults_by_unit[unit])||emptyThresholds();
-}
 function thresholdsFor(id) {
-  const key=seriesKey(id); return thresholds[key]||(thresholds[key]=clone(defaultsFor(currentSubmission().series[id],unitFor(id))));
+  const key=seriesKey(id); return thresholds[key]||(thresholds[key]=clone(currentSubmission().series[id].defaults));
 }
-const unitLabel = (series,unit) => unit===series.unit?unit:unit+', recorded as '+series.unit;
 const STATUS_LABELS = {not_reviewed:'Not reviewed', draft:'Draft', needs_another_qa:'Needs another QA', finalized:'Finalized', rejected:'Rejected'};
 const emptyReview = () => ({notes:'', removeFails:false, removedPeriods:[], keptPeriods:[], reviewedParameters:[], status:'draft', exists:false, decidedAt:null, updatedAt:null});
 const submissionStatus = {};
@@ -409,7 +403,7 @@ function collectThresholds(id) {
   if (!sub) return out;
   for (const [key,series] of Object.entries(sub.series)) {
     const unit=units[id+'|'+key]||series.unit;
-    out[key]=clone(thresholds[id+'|'+key]||defaultsFor(series,unit));
+    out[key]=clone(thresholds[id+'|'+key]||series.defaults);
     if (unit!==series.unit) out[key].unit=unit;
     if (unitRequested[id+'|'+key]) out[key].unit_request_sent=unitRequested[id+'|'+key];
   }
@@ -423,7 +417,7 @@ function restoreThresholds(id,saved) {
     const unit=typeof block.unit==='string'&&block.unit&&block.unit!==series.unit?block.unit:series.unit;
     if (unit!==series.unit) units[id+'|'+key]=unit; else delete units[id+'|'+key];
     if (typeof block.unit_request_sent==='string'&&block.unit_request_sent) unitRequested[id+'|'+key]=block.unit_request_sent; else delete unitRequested[id+'|'+key];
-    const merged=clone(defaultsFor(series,unit));
+    const merged=clone(series.defaults);
     for (const test of Object.keys(TESTS)) merged[test]=Object.assign({},merged[test]||{},block[test]||{});
     thresholds[id+'|'+key]=merged;
   }
@@ -660,10 +654,7 @@ function applyUnit(unit) {
   const id=reviewedKey(), series=seriesById(id);
   if (!id||unit===unitFor(id)) return;
   if (unit===series.unit) delete units[seriesKey(id)]; else units[seriesKey(id)]=unit;
-  thresholds[seriesKey(id)]=clone(defaultsFor(series,unit));
-  renderTabs();
-  message('app-message',unit!==series.unit&&!(series.defaults_by_unit&&series.defaults_by_unit[unit])?'No conversion for '+unit+', thresholds cleared':'');
-  draw(); saveThresholds(true);
+  saveThresholds(true);
 }
 function chooseUnitMode(yes) {
   const id=reviewedKey(); if (!id) return;
@@ -958,13 +949,13 @@ function buildEditor(id) {
   table.appendChild(head); table.appendChild(body);
   const actions=document.createElement('div'); actions.className='actions';
   const reset=document.createElement('button'); reset.type='button'; reset.textContent='Reset thresholds';
-  reset.onclick=()=>{thresholds[seriesKey(id)]=clone(defaultsFor(seriesById(id),unitFor(id)));buildFields(id,body);draw();saveThresholds(true);};
+  reset.onclick=()=>{thresholds[seriesKey(id)]=clone(seriesById(id).defaults);buildFields(id,body);draw();saveThresholds(true);};
   actions.appendChild(reset); editor.appendChild(headRow); editor.appendChild(table); editor.appendChild(actions);
   return editor;
 }
 function applied(id) { return thresholdsFor(id); }
 function buildFields(id,box) {
-  const current=seriesById(id), defaults=defaultsFor(current,unitFor(id));
+  const current=seriesById(id), defaults=current.defaults;
   const draft=applied(id);
   box.innerHTML='';
   const rows=[
@@ -985,7 +976,7 @@ function buildFields(id,box) {
       const cell=document.createElement('td'); if (!fail) cell.colSpan=2;
       const input=document.createElement('input'); input.type='number'; input.step='any'; input.value=draft[test][name]??'';
       input.dataset.test=test; input.dataset.field=name;
-      const unit=name.includes('_sd')?'SD':test==='flatline'?'repeats':unitFor(id);
+      const unit=name.includes('_sd')?'SD':test==='flatline'?'repeats':current.unit;
       input.setAttribute('aria-label',current.label+' '+label+' '+(fail?(index===0?'suspect':'fail'):'')+' ('+unit+')');
       const mark=()=>input.classList.toggle('edited',(draft[test][name]??null)!==(defaults[test][name]??null));
       mark();
@@ -1039,12 +1030,12 @@ function plotSpec(entries) {
     return {flags,kept,removed,values};
   });
   const hoverText=(t,zone)=>[stampText(t)+(zone?' '+zone:'')].concat(entries.flatMap(([eid,e],k)=>
-    Object.prototype.hasOwnProperty.call(computed[k].values,t)?[e.label+': '+computed[k].values[t]+' '+unitFor(eid)]:[])).join('<br>');
+    Object.prototype.hasOwnProperty.call(computed[k].values,t)?[e.label+': '+computed[k].values[t]+' '+e.unit]:[])).join('<br>');
   for (const [row,[id,s]] of entries.entries()) {
     const suffix=row===0?'':String(row+1),yAxis='y'+suffix,color=PARAMETER_COLORS[s.parameter]||'#57758c';
     const side=row%2===0?'left':'right';
     layout['yaxis'+suffix]={anchor:row?'free':'x',domain:[0,1],side,
-      title:{text:s.label+' ('+unitLabel(s,unitFor(id))+')',font:{color},standoff:8},tickfont:{color,size:12},tickcolor:color,linecolor:color,showline:true,
+      title:{text:s.label+' ('+s.unit+')',font:{color},standoff:8},tickfont:{color,size:12},tickcolor:color,linecolor:color,showline:true,
       gridcolor:'#edf0f2',showgrid:row===0,zeroline:false,automargin:false,uirevision:seriesKey(id)};
     // Fixed pixel slots: positive shift moves an axis right, negative moves it left (Plotly 2.35 `shift`).
     if(row){const k=Math.floor(row/2);Object.assign(layout['yaxis'+suffix],{overlaying:'y',position:side==='left'?0:1,shift:side==='left'?-AXIS_SLOT*k:AXIS_SLOT*k});}

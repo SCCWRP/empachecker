@@ -37,8 +37,7 @@ def removed_readings(raw_rows, thresholds, remove_fails, removed_periods, kept_p
     """Set of (objectid, parameter) for every removed reading.
 
     thresholds: saved {series key: threshold block} or None. A series with no saved block uses
-    its defaults. A saved unit different from the recorded one means the thresholds are in that unit
-    (see series.effective_thresholds)."""
+    its defaults. A saved unit is only a request for the data manager and is ignored."""
     cfg = cfg if cfg is not None else sr.load_defaults()
     thresholds = thresholds or {}
     rows = sr.normalize_rows(raw_rows)
@@ -55,7 +54,7 @@ def removed_readings(raw_rows, thresholds, remove_fails, removed_periods, kept_p
 
 
 def resolved_thresholds(raw_rows, saved, cfg=None, sites=None):
-    """Full threshold set used: the saved block per series, defaults where nothing was saved."""
+    """Full threshold set used: the saved block per series, defaults where nothing was saved. A chosen unit is carried along as a record only."""
     cfg = cfg if cfg is not None else sr.load_defaults()
     saved = saved or {}
     out = {}
@@ -63,7 +62,7 @@ def resolved_thresholds(raw_rows, saved, cfg=None, sites=None):
         block = saved.get(s.key)
         out[s.key] = sr.effective_thresholds(s, block, cfg)
         unit = (block or {}).get("unit")
-        if unit and unit != s.unit:
+        if unit and unit != s.unit:   # kept as the reviewer's request only, the tests above never depend on it
             out[s.key] = {**out[s.key], "unit": unit}
     return out
 

@@ -1,4 +1,4 @@
-"""Unit selector on the review page: payload, validation, finalization and the unit review row."""
+"""Unit question on the review page: the choice is only recorded (payload, validation, finalization ignores it)."""
 import copy
 import json
 import time
@@ -22,51 +22,18 @@ def payload_series(rows_by_sid, fixture, sid, parameter, options=OPTIONS):
 
 # ---- payload
 
-def test_defaults_by_unit_depth_m_vs_cm(rows_by_sid, fixture):
+def test_payload_offers_unit_choices_but_no_conversion(rows_by_sid, fixture):
     _, s = payload_series(rows_by_sid, fixture, DEPTH_SID, "depth")
     assert s["unit"] == "m" and s["unit_choices"] == ["m", "ft", "cm"]
-    assert list(s["defaults_by_unit"]) == s["unit_choices"]
-    assert s["defaults_by_unit"]["m"] == s["defaults"]            # the recorded unit is the unchanged defaults
-    cm = s["defaults_by_unit"]["cm"]
-    assert cm["range"]["fail_max"] == pytest.approx(600.0) and cm["range"]["suspect_min"] == pytest.approx(10.0)
-    assert cm["spike"]["fail"] == pytest.approx(20.0) and cm["roc"]["min_step"] == pytest.approx(5.0)
-    assert cm["roc"]["fail_sd"] == 3 and cm["flatline"]["fail_n"] == 5    # unit-free numbers stay
-    assert s["defaults_by_unit"]["ft"] is None                    # no conversion known: null
-
-
-def test_defaults_by_unit_pressure_cmh2o_vs_kpa(rows_by_sid, fixture):
-    _, s = payload_series(rows_by_sid, fixture, SID, "pressure")
-    assert s["unit"] == "cmH2O" and s["unit_choices"][:3] == ["cmH2O", "dbar", "mbar"]
-    kpa = s["defaults_by_unit"]["kPa"]
-    assert kpa["range"]["fail_min"] == pytest.approx(1040 / 10.1972) and kpa["spike"]["suspect"] == pytest.approx(10 / 10.1972)
-    assert s["defaults_by_unit"]["bar"] is None and s["defaults_by_unit"]["mmHg"] is None
-    assert s["defaults_by_unit"]["cmH2O"] == s["defaults"]
+    assert "defaults_by_unit" not in s
     json.dumps(s, allow_nan=False)
-
-
-def test_numbers_come_from_thresholds_for_raw(rows_by_sid, fixture):
-    cfg = sr.load_defaults()
-    _, s = payload_series(rows_by_sid, fixture, SID, "pressure")
-    for unit, got in s["defaults_by_unit"].items():
-        want, known = sr.thresholds_for_raw("pressure", unit, cfg, fixture["sites"]["CC-PAJ"].get("region"))
-        assert got == (want if known else None)
 
 
 def test_recorded_unit_is_offered_even_when_not_in_the_lookup(rows_by_sid, fixture):
     _, s = payload_series(rows_by_sid, fixture, SID, "pressure", options={"pressure": ["dbar", "kPa"]})
     assert s["unit_choices"] == ["cmH2O", "dbar", "kPa"]
     _, s = payload_series(rows_by_sid, fixture, SID, "pressure", options=None)
-    assert s["unit_choices"] == ["cmH2O"] and list(s["defaults_by_unit"]) == ["cmH2O"]
-
-
-def test_unknown_recorded_unit_has_null_defaults():
-    rows = [{"objectid": i, "siteid": "S", "stationno": 1, "sensortype": "t", "sensorid": "a",
-             "samplecollectiontimestamp": f"2025-01-01T00:{i:02d}:00", "samplecollectiontimezone": "UTC",
-             "raw_depth": 1.0 + i, "raw_depth_unit": "furlongs"} for i in range(5)]
-    data = sr.build_submission(1, rows, {}, sr.load_defaults(), unit_options={"depth": ["m", "cm"]})
-    s = next(iter(data["series"].values()))
-    assert s["known_units"] is False and s["defaults_by_unit"]["furlongs"] is None
-    assert s["defaults_by_unit"]["cm"]["range"]["fail_max"] == pytest.approx(600)
+    assert s["unit_choices"] == ["cmH2O"]
 
 
 # ---- validation
@@ -89,47 +56,45 @@ def test_unit_only_block_is_valid():
 
 # ---- finalization
 
-def test_saved_unit_changes_removed_readings(rows_by_sid, fixture):
+def test_saved_unit_does_not_change_removed_readings(rows_by_sid, fixture):
     rows = rows_by_sid[SID]
     cfg = sr.load_defaults()
     key, _ = payload_series(rows_by_sid, fixture, SID, "pressure")
-    pressure = lambda gone: {oid for oid, p in gone if p == "pressure"}
     recorded = removal.removed_readings(rows, None, True, [], [], cfg)
-    as_mbar = removal.removed_readings(rows, {key: {"unit": "mbar"}}, True, [], [], cfg)
-    as_kpa = removal.removed_readings(rows, {key: {"unit": "kPa"}}, True, [], [], cfg)
-    assert len(pressure(recorded)) == 44 and len(pressure(as_mbar)) == 1       # fails turn into passes
-    assert pressure(as_mbar) < pressure(recorded)
-    assert len(pressure(as_kpa)) == 360                                         # and the other way
-    nulls = lambda removed: sum(r["raw_pressure"] is None for r in removal.build_final_rows(rows, removed))
-    assert (nulls(recorded), nulls(as_mbar), nulls(as_kpa)) == (44, 1, 360)
+    assert len({oid for oid, p in recorded if p == "pressure"}) == 44
+    for unit in ("mbar", "kPa", "bar", "cmH2O"):
+        assert removal.removed_readings(rows, {key: {"unit": unit}}, True, [], [], cfg) == recorded
 
 
-def test_saved_tests_win_over_the_unit_and_other_series_stay_default(rows_by_sid, fixture):
+def test_saved_tests_are_used_as_reviewed_whatever_the_unit(rows_by_sid, fixture):
     rows = rows_by_sid[SID]
     cfg = sr.load_defaults()
     key, s = payload_series(rows_by_sid, fixture, SID, "pressure")
-    block = {"unit": "mbar", **copy.deepcopy(s["defaults_by_unit"]["mbar"])}
+    block = copy.deepcopy(s["defaults"])
     block["range"]["fail_min"] = 1200.0
-    got = removal.removed_readings(rows, {key: block}, True, [], [], cfg)
-    assert len({oid for oid, p in got if p == "pressure"}) > 44
+    plain = removal.removed_readings(rows, {key: block}, True, [], [], cfg)
+    assert len({oid for oid, p in plain if p == "pressure"}) > 44
+    assert removal.removed_readings(rows, {key: {"unit": "mbar", **block}}, True, [], [], cfg) == plain
     others = {x for x in removal.removed_readings(rows, None, True, [], [], cfg) if x[1] != "pressure"}
-    assert {x for x in got if x[1] != "pressure"} == others
+    assert {x for x in plain if x[1] != "pressure"} == others
 
 
-def test_resolved_thresholds_carry_the_unit(rows_by_sid, fixture):
+def test_resolved_thresholds_ignore_the_unit(rows_by_sid, fixture):
     rows = rows_by_sid[SID]
     key, s = payload_series(rows_by_sid, fixture, SID, "pressure")
     out = removal.resolved_thresholds(rows, {key: {"unit": "mbar"}})
-    assert out[key]["unit"] == "mbar" and out[key]["range"] == s["defaults_by_unit"]["mbar"]["range"]
-    other = next(k for k in out if k != key)
-    assert "unit" not in out[other]
-    assert "unit" not in removal.resolved_thresholds(rows, {key: {"unit": s["unit"]}})[key]
+    base = removal.resolved_thresholds(rows, None)
+    assert {k: {t: v for t, v in b.items() if t != "unit"} for k, b in out.items()} == base
+    assert out[key]["range"] == s["defaults"]["range"] and out[key]["unit"] == "mbar"   # recorded, not applied
 
 
-def test_unknown_saved_unit_clears_thresholds(rows_by_sid, fixture):
-    key, _ = payload_series(rows_by_sid, fixture, SID, "pressure")
-    gone = removal.removed_readings(rows_by_sid[SID], {key: {"unit": "bar"}}, True, [], [])
-    assert not {oid for oid, p in gone if p == "pressure"}
+def test_effective_thresholds_ignore_the_unit(rows_by_sid, fixture):
+    cfg = sr.load_defaults()
+    s = next(x for x in sr.build_series(sr.normalize_rows(rows_by_sid[SID]), cfg, fixture["sites"]) if x.parameter == "pressure")
+    assert sr.effective_thresholds(s, {"unit": "bar"}, cfg) == s.defaults
+    assert sr.effective_thresholds(s, None, cfg) == s.defaults
+    edited = {"range": {"fail_max": 1}}
+    assert sr.effective_thresholds(s, {"unit": "kPa", **edited}, cfg) == edited
 
 
 # ---- API: save, restore, finalize, unit review row
@@ -162,14 +127,14 @@ def test_payload_offers_units_from_the_lookup_and_saved_unit_comes_back(unit_sto
     assert c.get(f"/logger-review/api/submissions/{SID}").get_json()["review"]["thresholds"][key]["unit"] == "mbar"
 
 
-def test_finalize_uses_the_saved_unit(unit_store):
+def test_finalize_ignores_the_saved_unit(unit_store):
     c = signed_in(unit_store)
     data, key = pressure_key(c)
     nulls = lambda: sum(r["raw_pressure"] is None for r in unit_store.final[SID])
     body = draft(removeFails=True, reviewedParameters=list(data["series"]), thresholds={key: {"unit": "mbar"}})
     assert c.put(f"/logger-review/api/submissions/{SID}/review", json=body).status_code == 200
     assert decide(c, "finalized").status_code == 200
-    assert nulls() == 1
+    assert nulls() == 44
     assert unit_store.reviews[SID]["thresholds"][key]["unit"] == "mbar"
     body["thresholds"] = None
     c.put(f"/logger-review/api/submissions/{SID}/review", json=body)
