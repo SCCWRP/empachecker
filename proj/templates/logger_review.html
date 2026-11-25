@@ -23,13 +23,11 @@
   .card { min-height:0; min-width:0; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--card); box-shadow:0 1px 2px rgba(60,64,67,.08),0 1px 3px 1px rgba(60,64,67,.05); }
   .controls { display:flex; flex-direction:column; gap:8px; overflow-y:auto; }
   .row2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; min-width:0; }
-  .chips { display:flex; flex-wrap:wrap; gap:4px; min-width:0; }
-  .chip { display:inline-flex; align-items:center; gap:3px; min-height:24px; padding:2px 8px; border:1px solid var(--border); border-radius:12px; background:#fff; color:var(--ink-light); font-size:.75rem; line-height:1.2; font-weight:500; cursor:pointer; user-select:none; }
-  .chip.done { border-color:var(--green); background:#e6f4ea; color:var(--green); }
-  .chip.current { box-shadow:0 0 0 2px rgba(26,115,232,.45); }
-  .chip:focus-visible { outline:3px solid var(--blue); outline-offset:2px; }
+  .test-toggles { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:0 8px; min-width:0; }
+  .test-toggle { flex-direction:row; align-items:center; gap:6px; min-height:24px; color:var(--ink); font-size:.875rem; font-weight:400; cursor:pointer; }
+  .test-toggle input { width:16px; height:16px; flex:none; padding:0; accent-color:var(--blue); }
+  .test-swatch { flex:none; width:10px; height:10px; border-radius:50%; }
   .threshold-head { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
-  .threshold-head label { flex:1; max-width:190px; }
   .submission-loading { position:fixed; inset:0; z-index:1000; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:16px; background:var(--bg); color:var(--ink); }
   #review-page[aria-busy="true"] { visibility:hidden; }
   .loading-spinner { width:44px; height:44px; flex:none; border:3px solid var(--border); border-top-color:var(--blue); border-radius:50%; animation:loading-spin .8s linear infinite; }
@@ -107,6 +105,18 @@
   .text-button:hover { background:none; text-decoration:underline; }
   .review-actions { display:flex; flex-direction:column; gap:8px; }
   .review-actions button { width:100%; }
+  .finalize-wrap { position:relative; display:block; border-radius:20px; }
+  .finalize-wrap[data-hint]:focus-visible { outline:3px solid var(--blue); outline-offset:3px; }
+  .finalize-wrap[data-hint]:focus-visible::after { content:attr(data-hint); position:absolute; z-index:10; left:0; right:0; bottom:calc(100% + 6px); padding:8px 10px; border-radius:4px; background:#323232; color:#fff; font-size:.875rem; line-height:1.3; }
+  .unit-question { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .unit-question legend { padding:0; }
+  .segmented { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+  .segment { position:relative; flex-direction:row; align-items:center; justify-content:center; gap:0; }
+  .segment span { display:block; width:100%; padding:5px 8px; border:1px solid var(--border); background:#fff; color:var(--ink); font-size:.875rem; line-height:1.25; font-weight:500; text-align:center; cursor:pointer; }
+  .segment:first-child span { border-radius:8px 0 0 8px; }
+  .segment:last-child span { border-radius:0 8px 8px 0; margin-left:-1px; }
+  .segment input:checked + span { background:#e8f0fe; border-color:var(--blue); color:var(--blue); position:relative; z-index:1; }
+  .segment input:focus-visible + span { outline:3px solid var(--blue); outline-offset:2px; }
   .message { margin:0; border-radius:8px; padding:8px; background:#e8f0fe; font-size:.875rem; line-height:1.35; overflow-wrap:anywhere; }
   .message.error { background:#fce8e6; color:var(--red); }
   #app-message { position:absolute; z-index:40; top:0; left:calc(50% - min(300px, 45%)); width:min(600px, 90%); }
@@ -158,11 +168,12 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. Click Finalize this parameter when you finish it, or Reopen this parameter to change it again. The chips under the Parameter dropdown show each parameter, green with a check mark once finalized. Click a chip to select that parameter.</li>
+      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. A check mark in the Parameter dropdown shows a finalized parameter. Click Finalize this parameter in the Review Panel when you finish it, or Reopen this parameter to change it again.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
-      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test.</li>
+      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
+      <li>In the Review Panel, answer Yes to Do you want to update the unit? to pick another unit for the parameter under review. Its default thresholds are converted to that unit. Answer No to go back to the recorded unit.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission is available once every parameter is finalized and writes the submission to the final data table.</li>
+      <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
     </ul>
   </section>
@@ -179,13 +190,12 @@
         <label class="selector-label" for="submission">Submission ID <select id="submission" disabled aria-busy="true"></select></label>
       </div>
       <label class="selector-label" for="parameter">Parameter <select id="parameter" disabled></select></label>
-      <div id="parameter-chips" class="chips" role="group" aria-label="Parameters" hidden></div>
+      <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
       <div id="test-picker" class="test-picker" hidden>
         <div id="threshold-wrap" class="threshold-wrap" hidden>
           <div id="threshold-panel" class="threshold-panel"></div>
         </div>
       </div>
-      <button id="finalize-parameter" type="button" hidden>Finalize this parameter</button>
       <div id="qc-controls" hidden>
         <button id="instructions-toggle" type="button" aria-expanded="false" aria-controls="instructions">Instructions</button>
       </div>
@@ -212,6 +222,14 @@
     </section>
     <aside id="review" class="card review" aria-labelledby="review-title">
       <h2 id="review-title">Review Panel</h2>
+      <fieldset id="unit-question" class="unit-question" hidden>
+        <legend class="group-label">Do you want to update the unit?</legend>
+        <div class="segmented">
+          <label class="segment"><input id="unit-no" class="sr-only" type="radio" name="update-unit" value="no" checked><span>No</span></label>
+          <label class="segment"><input id="unit-yes" class="sr-only" type="radio" name="update-unit" value="yes"><span>Yes</span></label>
+        </div>
+        <label id="unit-field" class="selector-label" for="unit-select" hidden>Unit <select id="unit-select"></select></label>
+      </fieldset>
       <label class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
       <div class="period-block">
         <span id="periods-label" class="group-label">Periods</span>
@@ -238,7 +256,9 @@
       </div>
       <label class="notes-field" for="notes">Notes<textarea id="notes"></textarea></label>
       <div class="review-actions">
-        <button id="finalize" type="button">Finalize this submission</button>
+        <button id="finalize-parameter" type="button" hidden>Finalize this parameter</button>
+        <span id="finalize-wrap" class="finalize-wrap"><button id="finalize" type="button">Finalize this submission</button></span>
+        <span id="finalize-hint" class="sr-only"></span>
       </div>
       <p id="review-message" class="message" role="status" hidden></p>
     </aside>
@@ -262,6 +282,12 @@ const FIELDS = {
 };
 const thresholds = {}, units = {}, reviewCache = {}, selections = {}, reviewChoice = {};
 let parameterChecks=[];
+// Tests shown on the plot for the parameter under review. Display only, reset when the parameter changes.
+const TEST_COLORS={range:'#7b3fbf',spike:'#e08a00',roc:'#c4161c',flatline:'#1b8a5a'};
+let shownTests={};
+const resetTests=()=>{shownTests={range:true,spike:true,roc:true,flatline:true};};
+resetTests();
+const unitAsk={};
 let loadedSubmission = null;
 let LIST = [];
 const BLANK = {id:'',meta:{},row_count:0,start:null,end:null,series:{}};
@@ -322,11 +348,7 @@ function unreviewed(id) {
   return seriesNames(id).filter(([key])=>!done.has(key)).map(([,name])=>name);
 }
 function reviewStatus(review) {
-  let text=reviewStatusText(review);
-  if (loadedSubmission&&review.status!=='finalized'&&review.status!=='rejected') {
-    const missing=unreviewed(loadedSubmission);
-    if (missing.length) text=(text?text+' ':'')+'Finalize each parameter first: '+missing.join(', ')+'.';
-  }
+  const text=reviewStatusText(review);
   return loadedSubmission&&isMultiSensor(loadedSubmission)?(text?text+' ':'')+MULTI_MESSAGE:text;
 }
 function reviewStatusText(review) {
@@ -532,31 +554,62 @@ async function finalize(status) {
   } finally { setReviewBusy(false); }
 }
 function setReviewBusy(busy) {
-  const needsAll=!!loadedSubmission&&unreviewed(loadedSubmission).length>0;
-  $('finalize').disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||needsAll;
+  const missing=loadedSubmission?unreviewed(loadedSubmission):[];
+  $('finalize').disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||missing.length>0;
+  // A disabled button gets no hover or focus, so the wrapper carries the hint.
+  const hint=missing.length?'Finalize each parameter first: '+missing.join(', ')+'.':'';
+  const wrap=$('finalize-wrap');
+  $('finalize-hint').textContent=hint;
+  if (hint) { wrap.title=hint; wrap.setAttribute('data-hint',hint); wrap.setAttribute('tabindex','0'); wrap.setAttribute('aria-describedby','finalize-hint'); $('finalize').setAttribute('aria-describedby','finalize-hint'); }
+  else { wrap.title=''; for (const a of ['data-hint','tabindex','aria-describedby']) wrap.removeAttribute(a); $('finalize').removeAttribute('aria-describedby'); }
 }
 function renderReviewed() {
-  const id=loadedSubmission, key=reviewedKey(), box=$('parameter-chips');
+  const id=loadedSubmission, key=reviewedKey();
   const done=new Set(id?readReview(id).reviewedParameters||[]:[]), on=!!id&&!!key&&done.has(key);
   $('finalize-parameter').hidden=!id||!key;
   $('finalize-parameter').textContent=on?'Reopen this parameter':'Finalize this parameter';
-  box.hidden=!id||!key;
-  box.replaceChildren();
-  for (const [k,name] of id?seriesNames(id):[]) {
-    const chip=document.createElement('span');
-    chip.className='chip'; chip.dataset.key=k; chip.textContent=(done.has(k)?'\u2713 ':'')+name;
-    chip.setAttribute('role','button'); chip.setAttribute('tabindex','0');
-    chip.setAttribute('aria-label',name+(done.has(k)?', finalized':', not finalized'));
-    chip.setAttribute('aria-pressed',String(k===key));
-    chip.classList.toggle('done',done.has(k)); chip.classList.toggle('current',k===key);
-    chip.onclick=()=>chooseParameter(k);
-    chip.onkeydown=e=>{ if (e.key==='Enter'||e.key===' ') { e.preventDefault(); chooseParameter(k); } };
-    box.appendChild(chip);
+}
+function renderTestToggles() {
+  const box=$('test-toggles'), key=reviewedKey();
+  box.hidden=!key; box.replaceChildren();
+  if (!key) return;
+  for (const [test,name] of Object.entries(TESTS)) {
+    const label=document.createElement('label'); label.className='test-toggle';
+    const check=document.createElement('input'); check.type='checkbox'; check.checked=shownTests[test]; check.dataset.test=test;
+    check.onchange=()=>{ shownTests[test]=check.checked; draw(); };
+    const swatch=document.createElement('span'); swatch.className='test-swatch'; swatch.style.background=TEST_COLORS[test]; swatch.setAttribute('aria-hidden','true');
+    const text=document.createElement('span'); text.textContent=name;
+    label.appendChild(check); label.appendChild(swatch); label.appendChild(text); box.appendChild(label);
   }
 }
-function chooseParameter(key) {
-  if (!loadedSubmission||!seriesById(key)) return;
-  $('parameter').value=key; reviewChoice[$('submission').value]=key; syncReview();
+// The unit question for the parameter under review. Yes shows the Unit select, a saved unit that is not the recorded one opens with Yes.
+function renderUnit() {
+  const key=reviewedKey(), box=$('unit-question');
+  box.hidden=!loadedSubmission||!key;
+  if (box.hidden) return;
+  const series=seriesById(key), chosen=unitFor(key), yes=!!unitAsk[seriesKey(key)]||chosen!==series.unit;
+  $('unit-yes').checked=yes; $('unit-no').checked=!yes;
+  $('unit-field').hidden=!yes;
+  const select=$('unit-select'); select.innerHTML='';
+  select.setAttribute('aria-label',series.label+' unit');
+  const choices=series.unit_choices&&series.unit_choices.length?series.unit_choices:[series.unit];
+  for (const u of choices.includes(chosen)?choices:choices.concat(chosen)) select.add(new Option(u===series.unit?u+' (recorded)':u,u));
+  select.value=chosen;
+}
+function applyUnit(unit) {
+  const id=reviewedKey(), series=seriesById(id);
+  if (!id||unit===unitFor(id)) return;
+  if (unit===series.unit) delete units[seriesKey(id)]; else units[seriesKey(id)]=unit;
+  thresholds[seriesKey(id)]=clone(defaultsFor(series,unit));
+  renderTabs();
+  message('app-message',unit!==series.unit&&!(series.defaults_by_unit&&series.defaults_by_unit[unit])?'No conversion for '+unit+', thresholds cleared':'');
+  draw(); saveThresholds(true);
+}
+function chooseUnitMode(yes) {
+  const id=reviewedKey(); if (!id) return;
+  unitAsk[seriesKey(id)]=yes;
+  if (!yes) applyUnit(seriesById(id).unit);
+  renderUnit();
 }
 function buildParameterSelect() {
   const id=loadedSubmission, select=$('parameter'), done=new Set(id?readReview(id).reviewedParameters||[]:[]);
@@ -622,7 +675,7 @@ function renderTabs() {
 }
 // The parameter under review changed: its tests, table and unit follow, other overlays stay.
 function syncReview() {
-  renderReviewed(); buildParameterOptions(); renderTabs(); draw();
+  resetTests(); renderReviewed(); renderTestToggles(); renderUnit(); buildParameterOptions(); renderTabs(); draw();
 }
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function dayParts(iso) {
@@ -746,14 +799,6 @@ function buildEditor(id) {
   const editor=document.createElement('div'); editor.className='editor';
   const headRow=document.createElement('div'); headRow.className='threshold-head';
   const title=document.createElement('span'); title.className='group-label'; title.textContent='Thresholds'; headRow.appendChild(title);
-  const unitLabelBox=document.createElement('label'); unitLabelBox.className='selector-label';
-  const unitText=document.createElement('span'); unitText.className='sr-only'; unitText.textContent='Unit'; unitLabelBox.appendChild(unitText);
-  const unitSelect=document.createElement('select'); unitSelect.setAttribute('aria-label',series.label+' unit');
-  const choices=series.unit_choices&&series.unit_choices.length?series.unit_choices:[series.unit];
-  const chosen=unitFor(id);
-  for (const u of choices.includes(chosen)?choices:choices.concat(chosen)) unitSelect.add(new Option(u===series.unit?u+' (recorded)':u,u));
-  unitSelect.value=chosen;
-  unitLabelBox.appendChild(unitSelect); headRow.appendChild(unitLabelBox);
   const table=document.createElement('table'); table.className='threshold-table'; table.setAttribute('aria-label',series.label+' QC thresholds');
   const head=document.createElement('thead'); head.innerHTML='<tr><th scope="col">Test</th><th scope="col">Suspect</th><th scope="col">Fail</th></tr>';
   const body=document.createElement('tbody'); buildFields(id,body);
@@ -761,14 +806,6 @@ function buildEditor(id) {
   const actions=document.createElement('div'); actions.className='actions';
   const reset=document.createElement('button'); reset.type='button'; reset.textContent='Reset thresholds';
   reset.onclick=()=>{thresholds[seriesKey(id)]=clone(defaultsFor(seriesById(id),unitFor(id)));buildFields(id,body);draw();saveThresholds(true);};
-  unitSelect.onchange=()=>{
-    const unit=unitSelect.value;
-    if (unit===series.unit) delete units[seriesKey(id)]; else units[seriesKey(id)]=unit;
-    thresholds[seriesKey(id)]=clone(defaultsFor(series,unit));
-    buildFields(id,body);
-    message('app-message',unit!==series.unit&&!(series.defaults_by_unit&&series.defaults_by_unit[unit])?'No conversion for '+unit+', thresholds cleared':'');
-    draw(); saveThresholds(true);
-  };
   actions.appendChild(reset); editor.appendChild(headRow); editor.appendChild(table); editor.appendChild(actions);
   return editor;
 }
@@ -869,10 +906,11 @@ function plotSpec(entries) {
     const hover='%{text}<extra></extra>';
     const common={xaxis:'x',yaxis:yAxis,showlegend:row===0,meta:{parameter:s.parameter,seriesId:id}};
     traces.push({...common,showlegend:true,x:s.timestamps,y:s.x.map((v,i)=>removed[i]?null:v),mode:'lines',name:s.label,legendgroup:'parameter-'+s.parameter,legendrank:row,uid:id+'|readings',line:{color,width:1.5},text:texts,hovertemplate:hover});
-    for (const [test,label,color] of [['range','Range','#7b3fbf'],['spike','Spike','#e08a00'],['roc','Rate of change','#c4161c'],['flatline','Flatline','#1b8a5a']]) {
+    for (const [test,label] of Object.entries(TESTS)) {
+      const color=TEST_COLORS[test],shown=testsEnabled(id)&&shownTests[test];
       for (const [code,severity,symbol,size] of [[3,'suspect','circle',7],[4,'fail','x',9]]) {
         const indices=Array.from(flags[test],(_,i)=>i).filter(i=>flags[test][i]===code&&!removed[i]&&!kept[i]);
-        traces.push({...common,showlegend:id===legendId,visible:testsEnabled(id),x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
+        traces.push({...common,showlegend:id===legendId&&shownTests[test],visible:shown,x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
           marker:{color,size,symbol,opacity:code===3?.75:1},selected:{marker:{opacity:code===3?.75:1}},unselected:{marker:{opacity:code===3?.75:1}},text:indices.map(i=>texts[i]),hovertemplate:hover});
       }
     }
@@ -931,6 +969,9 @@ $('site').onchange=()=>afterChoice(renderYears);
 $('year').onchange=()=>afterChoice(renderSubmissionChoices);
 $('status-filter').onchange=()=>afterChoice(renderSubmissionChoices);
 $('parameter').onchange=()=>{reviewChoice[$('submission').value]=$('parameter').value;syncReview();};
+$('unit-yes').onchange=()=>{ if ($('unit-yes').checked) chooseUnitMode(true); };
+$('unit-no').onchange=()=>{ if ($('unit-no').checked) chooseUnitMode(false); };
+$('unit-select').onchange=()=>applyUnit($('unit-select').value);
 $('finalize-parameter').onclick=()=>{
   const key=reviewedKey(); if (!loadedSubmission||!key) return;
   saveReviewed(key,!(readReview(loadedSubmission).reviewedParameters||[]).includes(key));

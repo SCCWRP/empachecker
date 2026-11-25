@@ -154,10 +154,11 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(texts('submission'), ['Choose submission', '1729879198 · troll · Not reviewed']);
   ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
 
-  // Parameter select, chips and Finalize/Reopen this parameter: the submission button waits for every parameter, state is saved with the draft
+  // Parameter select and Finalize/Reopen this parameter: the submission button waits for every parameter, state is saved with the draft
   state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
   const fpBtn = () => app.ids['finalize-parameter'];
-  const chips = () => app.ids['parameter-chips'].children;
+  const hintOf = n => 'Finalize each parameter first: ' + n.join(', ') + '.';
+  const wrap = () => app.ids['finalize-wrap'];
   const pick = key => { app.ids.parameter.value = key; app.ids.parameter.onchange(); };
   const optTexts = () => app.ids.parameter.options.map(o => o.text);
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
@@ -170,12 +171,19 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/<button id="finalize" type="button">Finalize this submission<\/button>/.test(html));
   assert(!/id="finalize-qa"|id="reject"|Reject submission|another QA<\/button>/.test(html), 'no needs another QA or reject buttons');
   assert(app.ids['finalize-qa'] === undefined && app.ids.reject === undefined);
-  assert(html.indexOf('id="parameter-chips"') > html.indexOf('id="parameter"') && html.indexOf('id="parameter-chips"') < html.indexOf('id="threshold-wrap"'), 'chips sit right under the Parameter select');
+  // chips are gone; Finalize this parameter lives in the Review panel directly before Finalize this submission
+  assert(!html.includes('parameter-chips') && !/class="chips?"/.test(html) && app.ids['parameter-chips'] === undefined, 'no parameter chips');
+  const reviewHtml = html.slice(html.indexOf('<aside id="review"'));
+  assert(!html.slice(0, html.indexOf('<aside id="review"')).includes('id="finalize-parameter"'), 'not in the left panel');
+  assert(/id="finalize-parameter"[^>]*>Finalize this parameter<\/button>\s*<span id="finalize-wrap"[^>]*><button id="finalize"/.test(reviewHtml), 'Finalize this parameter sits right before Finalize this submission');
   assert.equal(fpBtn().hidden, false); assert.equal(fpBtn().textContent, 'Finalize this parameter');
-  assert.equal(app.ids['parameter-chips'].hidden, false);
-  const chipState = () => chips().map(c => [c.textContent, c.classes.has('done'), c.classes.has('current')]);
-  assert.deepEqual(chipState(), names.map((n, j) => [n, false, j === 0]));
-  assert.equal(app.ids['review-message'].textContent, 'Finalize each parameter first: ' + names.join(', ') + '.');
+  // the disabled submission button carries the hover and accessible text; no visible message line for it
+  assert.equal(app.ids['review-message'].textContent, '');
+  assert.equal(app.ids['review-message'].hidden, true);
+  assert.equal(wrap().title, hintOf(names));
+  assert.equal(wrap().attrs['aria-describedby'], 'finalize-hint'); assert.equal(wrap().attrs.tabindex, '0');
+  assert.equal(app.ids['finalize-hint'].textContent, hintOf(names));
+  assert(/class="finalize-wrap"/.test(html) && /\.finalize-wrap\[data-hint\]:focus-visible::after/.test(html), 'keyboard focus shows the text');
   assert.equal(app.ids.finalize.disabled, true);
   for (const [i, key] of FIRST_KEYS.entries()) {
     pick(key);
@@ -185,35 +193,34 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(app.ids.parameter.value, key, 'selection survives the label update');
     assert.equal(fpBtn().textContent, 'Reopen this parameter');
     assert.deepEqual(optTexts(), names.map((n, j) => j <= i ? n + ' ✓' : n));
-    assert.deepEqual(chipState(), names.map((n, j) => [(j <= i ? '✓ ' : '') + n, j <= i, j === i]));
     const left = names.slice(i + 1);
     assert.equal(app.ids.finalize.disabled, left.length > 0);
-    assert(left.length ? app.ids['review-message'].textContent.endsWith('Finalize each parameter first: ' + left.join(', ') + '.') : !app.ids['review-message'].textContent.includes('Finalize each parameter first'));
+    assert(!app.ids['review-message'].textContent.includes('Finalize each parameter first'), 'the hint is never in the message line');
+    assert.equal(wrap().title, left.length ? hintOf(left) : '');
+    assert.equal(app.ids['finalize-hint'].textContent, left.length ? hintOf(left) : '');
+    assert.equal(wrap().attrs['aria-describedby'], left.length ? 'finalize-hint' : undefined);
+    assert.equal(wrap().attrs.tabindex, left.length ? '0' : undefined);
   }
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS);
   assert.equal(puts(app).length, names.length);
-  // a chip selects its parameter
-  chips()[0].onclick(); assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
-  assert.deepEqual(chipState().map(c => c[2]), names.map((n, j) => j === 0));
-  chips()[2].onclick(); assert.equal(app.ids.parameter.value, FIRST_KEYS[2]);
-  assert.equal(app.get('reviewedKey()'), FIRST_KEYS[2]);
+  pick(FIRST_KEYS[2]); assert.equal(app.get('reviewedKey()'), FIRST_KEYS[2]);
   // Reopen removes the key and saves
   pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Reopen this parameter');
   fpBtn().onclick(); await sleep(20);
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
   assert.equal(fpBtn().textContent, 'Finalize this parameter');
   assert.equal(optTexts()[0], names[0]);
-  assert.equal(chips()[0].classes.has('done'), false);
   assert.equal(app.ids.finalize.disabled, true);
-  assert(app.ids['review-message'].textContent.endsWith('Finalize each parameter first: ' + names[0] + '.'));
+  assert.equal(wrap().title, hintOf([names[0]]));
+  assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
   // reopening the submission restores the saved state
   state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
   assert.deepEqual(optTexts(), names.map((n, j) => j === 0 ? n + ' ✓' : n));
   assert.equal(fpBtn().textContent, 'Reopen this parameter');
-  assert.deepEqual(chipState().map(c => c[1]), names.map((n, j) => j === 0));
+  assert.equal(wrap().title, hintOf(names.slice(1)));
   pick(FIRST_KEYS[1]); assert.equal(fpBtn().textContent, 'Finalize this parameter');
   assert.equal(app.ids.finalize.disabled, true);
-  ok('Finalize/Reopen this parameter, chips and select gate Finalize this submission, save with the draft and restore');
+  ok('Finalize/Reopen this parameter (in the Review panel), select and hover text gate Finalize this submission, save with the draft and restore');
 
   // server refusal is shown as the message
   state = { review: reviewedReview, postError: { status: 409, json: { error: { code: 'parameters_not_reviewed', message: 'Review every parameter before finalizing: Salinity.' } } } };
@@ -362,8 +369,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['parameter-toggle'].textContent, names[0] + ', ' + names[1]);
   const table = () => app.ids['threshold-panel'].children[0];
   assert.equal(app.ids['threshold-panel'].children.length, 1);
-  // compact threshold table: heading row with the unit select, short row labels
+  // compact threshold table: heading row is only the title, short row labels
   assert.equal(table().children[0].children[0].textContent, 'Thresholds');
+  assert.equal(table().children[0].children.length, 1, 'no unit select in the Thresholds heading');
   assert.deepEqual(table().children[1].children[1].children.map(r => r.children[0].textContent), ['Range min', 'Range max', 'Spike', 'ROC (SD)', 'Min jump', 'Flatline (n)']);
   assert.equal(table().children[2].children[0].textContent, 'Reset thresholds');
   assert(!/Threshold table|Rate of change \(SD\)|Flatline \(repeats\)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
@@ -388,14 +396,23 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.get(`thresholdsFor('${k0}').range.fail_max`), def(k0, 'fail_max'));
   assert.equal(app.get(`thresholdsFor('${k1}').range.fail_max`), 222);
   assert.equal(puts(app).pop().body.thresholds[k1].range.fail_max, 222);
-  // unit selector: converts the thresholds, redraws the flags, labels the axis, saves and restores
+  // unit question in the Review panel: Yes shows the select that converts the thresholds, redraws the flags, labels the axis, saves and restores; No reverts
   {
     const kp = serKey('pressure');
     pick(kp);
     const ps = JSON.parse(JSON.stringify(app.get(`seriesById('${kp}')`)));
-    const select = () => table().children[0].children[1].children[1];
-    assert.equal(table().children[0].children[0].textContent, 'Thresholds');
-    assert.equal(table().children[0].children[1].children[0].textContent, 'Unit');
+    const select = () => app.ids['unit-select'];
+    const answer = yes => { app.ids['unit-yes'].checked = yes; app.ids['unit-no'].checked = !yes; (yes ? app.ids['unit-yes'] : app.ids['unit-no']).onchange(); };
+    const reviewHtml = html.slice(html.indexOf('<aside id="review"'));
+    assert(/Do you want to update the unit\?/.test(reviewHtml) && !html.slice(0, html.indexOf('<aside id="review"')).includes('id="unit-select"'), 'the question is in the Review panel');
+    assert(/type="radio" name="update-unit" value="no" checked>/.test(reviewHtml) && /type="radio" name="update-unit" value="yes">/.test(reviewHtml), 'Yes / No radios, No by default');
+    assert.equal(app.ids['unit-question'].hidden, false);
+    assert.equal(app.ids['unit-no'].checked, true); assert.equal(app.ids['unit-yes'].checked, false);
+    assert.equal(app.ids['unit-field'].hidden, true, 'select hidden while the answer is No');
+    answer(true);
+    assert.equal(app.ids['unit-field'].hidden, false);
+    assert.equal(app.ids['unit-yes'].checked, true);
+    assert.equal(app.get(`unitFor('${kp}')`), 'cmH2O', 'answering Yes alone changes nothing');
     assert.deepEqual(select().options.map(o => o.value), ps.unit_choices);
     assert.equal(select().options[0].text, 'cmH2O (recorded)'); assert.equal(select().value, 'cmH2O');
     const fails = () => app.get(`(() => { const s = seriesById('${kp}'); const f = QC.run({...s, x: Float64Array.from(s.x, v => v === null ? NaN : v)}, thresholdsFor('${kp}')); return Array.from(QC.worst(f)).filter(v => v === 4).length; })()`);
@@ -435,6 +452,21 @@ const ok = (name) => { passed++; console.log('ok', name); };
     table().children[2].children[0].onclick(); await sleep(30);
     assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults_by_unit.mbar);
     assert.equal(puts(app).at(-1).body.thresholds[kp].unit, 'mbar');
+    // No reverts to the recorded unit: defaults back, select hidden, saved without a unit, axis and message restored
+    app.ids['app-message'].textContent = 'stale';
+    answer(false); await sleep(30);
+    assert.equal(app.ids['unit-field'].hidden, true); assert.equal(app.ids['unit-no'].checked, true);
+    assert.equal(app.get(`unitFor('${kp}')`), 'cmH2O');
+    assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults); assert.equal(fails(), 44);
+    assert(!('unit' in puts(app).at(-1).body.thresholds[kp]));
+    assert(axisTitles().includes('Pressure (cmH2O)'));
+    assert.equal(app.ids['app-message'].textContent, '');
+    assert.equal(table().children[1].children[1].children[0].children[1].children[0].value, String(ps.defaults.range.suspect_min));
+    // Yes again keeps the recorded unit until one is chosen; the answer is remembered per parameter
+    answer(true); assert.equal(select().value, 'cmH2O');
+    pick(serKey('h2otemp')); assert.equal(app.ids['unit-no'].checked, true); assert.equal(app.ids['unit-field'].hidden, true);
+    pick(kp); assert.equal(app.ids['unit-yes'].checked, true); assert.equal(app.ids['unit-field'].hidden, false);
+    answer(false);
     // reopening restores the saved unit with its converted thresholds, and a saved edit on top
     state = { review: { ...emptyReview, exists: true, thresholds: { [kp]: { unit: 'mbar' } } } };
     app = await bootOpen(makeRoutes(state));
@@ -445,6 +477,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_max`), 1500);
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), ps.defaults_by_unit.mbar.range.fail_min);
     pick(kp);
+    assert.equal(app.ids['unit-yes'].checked, true, 'a saved non-recorded unit opens with Yes');
+    assert.equal(app.ids['unit-no'].checked, false);
+    assert.equal(app.ids['unit-field'].hidden, false);
     assert.equal(select().value, 'mbar');
     assert(axisTitles().includes('Pressure (mbar, recorded as cmH2O)'));
     // a recorded unit that is not in the options is still offered
@@ -452,9 +487,51 @@ const ok = (name) => { passed++; console.log('ok', name); };
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
     const oddApp = await bootOpen((m, u, b) => (m === 'GET' && /submissions\/\d+$/.test(u)) ? { status: 200, json: { submission: odd, review: reviewedReview } } : makeRoutes({})(m, u, b));
     oddApp.ids.parameter.value = oddApp.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]"); oddApp.ids.parameter.onchange();
-    assert.deepEqual(oddApp.ids['threshold-panel'].children[0].children[0].children[1].children[1].options.map(o => o.value), ['dbar', 'cmH2O']);
+    assert.deepEqual(oddApp.ids['unit-select'].options.map(o => o.value), ['dbar', 'cmH2O']);
+    assert.equal(oddApp.ids['unit-no'].checked, true);
   }
-  ok('unit selector converts thresholds, redraws, labels the axis, saves and restores the unit');
+  ok('unit question: No by default, Yes shows the select that converts thresholds, redraws, labels the axis and saves; No reverts; a saved unit opens with Yes');
+  // test toggles under the Parameter select: display only
+  {
+    state = {}; app = await bootOpen(makeRoutes(state));
+    const box = () => app.ids['test-toggles'];
+    const checks = () => box().children.map(l => l.children[0]);
+    const mk = () => JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).traces.filter(t=>!t.uid.endsWith("|readings")).map(t=>({uid:t.uid,visible:t.visible,showlegend:t.showlegend,x:t.x}))')));
+    const testsOn = (field) => [...new Set(mk().filter(t => t[field]).map(t => t.uid.split('|').at(-2)))];
+    const ALL = ['range', 'spike', 'roc', 'flatline'];
+    assert(html.indexOf('id="test-toggles"') > html.indexOf('id="parameter"') && html.indexOf('id="test-toggles"') < html.indexOf('id="threshold-wrap"'), 'toggles sit under the Parameter select');
+    assert.equal(box().hidden, false);
+    assert.deepEqual(box().children.map(l => l.children[2].textContent), ['Range', 'Spike', 'Rate of change', 'Flatline']);
+    assert.deepEqual(box().children.map(l => l.children[1].style.background), ['#7b3fbf', '#e08a00', '#c4161c', '#1b8a5a']);
+    assert.deepEqual(checks().map(c => c.checked), [true, true, true, true]);
+    assert.deepEqual(testsOn('visible'), ALL); assert.deepEqual(testsOn('showlegend'), ALL);
+    const before = JSON.stringify(mk().filter(t => t.uid.split('|').at(-2) === 'spike'));
+    const saves = puts(app).length;
+    checks()[1].checked = false; checks()[1].onchange();
+    assert.deepEqual(testsOn('visible'), ['range', 'roc', 'flatline']); assert.deepEqual(testsOn('showlegend'), ['range', 'roc', 'flatline']);
+    assert.equal(puts(app).length, saves, 'toggling saves nothing');
+    checks()[1].checked = true; checks()[1].onchange();
+    assert.deepEqual(testsOn('visible'), ALL);
+    assert.equal(JSON.stringify(mk().filter(t => t.uid.split('|').at(-2) === 'spike')), before, 'checking again restores the same markers');
+    checks()[1].checked = false; checks()[1].onchange();
+    // thresholds, flags and the removal rule are untouched
+    app.get("thresholdsFor(reviewedKey()).range.fail_max = 123");
+    assert.equal(app.get("collectThresholds($('submission').value)[reviewedKey()].range.fail_max"), 123);
+    app.ids['remove-fails'].checked = true; app.ids['remove-fails'].onchange(); await sleep(750);
+    assert(!/showTests|shownTests|testChoice/.test(JSON.stringify(puts(app).map(c => c.body))), 'display state is not in the save body');
+    checks()[1].checked = true; checks()[1].onchange();
+    // reset when the Parameter select changes
+    checks()[0].checked = false; checks()[0].onchange(); checks()[3].checked = false; checks()[3].onchange();
+    assert.deepEqual(testsOn('visible'), ['spike', 'roc']);
+    pick(k1);
+    assert.deepEqual(checks().map(c => c.checked), [true, true, true, true]);
+    assert.deepEqual(testsOn('visible'), ALL);
+    // overlays have no markers whatever the toggles say
+    checks()[2].checked = false; checks()[2].onchange();
+    assert(mk().every(t => t.uid.startsWith(k1 + '|') || !t.visible));
+    assert(!/finalized|\u2713/.test(box().children.map(l => l.children[2].textContent).join('')), 'finalized state stays in the Parameter select');
+  }
+  ok('test toggles show or hide the parameter under review markers and legend, reset on parameter change, display only');
   // the reviewed parameter cannot be dropped from the plot, overlays can
   state = {}; app = await bootOpen(makeRoutes(state));
   pick(k1);
@@ -584,6 +661,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app = await bootOpen(mroutes);
   assert.equal(app.ids.finalize.disabled, true);
   assert(app.ids['review-message'].textContent.includes('This submission has more than one sensor and cannot be finalized here yet.'));
+  assert.equal(app.ids['finalize-wrap'].title, 'Finalize each parameter first: ' + app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)").join(', ') + '.');
   app.ids.notes.value = 'draft'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(app.calls.filter(c => c.method === 'PUT').length, 1);   // drafts still save
   ok('multi sensor submission: decision buttons disabled, drafts save');

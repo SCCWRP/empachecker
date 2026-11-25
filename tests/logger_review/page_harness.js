@@ -18,6 +18,7 @@ class Element {
   appendChild(c) { this.children.push(c); }
   replaceChildren(...c) { this.children = c; }
   setAttribute(k, v) { this.attrs[k] = v; }
+  removeAttribute(k) { delete this.attrs[k]; }
   contains(node) { return this === node || this.children.some(child => child.contains(node)); }
   focus() {}
 }
