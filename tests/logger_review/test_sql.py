@@ -61,3 +61,10 @@ def test_list_uses_a_loose_index_scan_not_a_full_distinct():
     assert "unnest(CAST(:ids AS bigint[]))" in listing
     assert "ORDER BY ids.submissionid DESC" in listing
     assert "SELECT DISTINCT submissionid FROM" not in body and "submit =" not in body and "datatype IN" not in body
+
+
+def test_submission_sites_sql_reads_only_the_given_ids():
+    import inspect
+    body = inspect.getsource(store.Store.submission_sites)
+    assert "submissionid = ANY(CAST(:ids AS bigint[]))" in body and "sde.search" in body
+    assert not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b", body)

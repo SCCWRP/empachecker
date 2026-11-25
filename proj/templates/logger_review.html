@@ -155,7 +155,7 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose a Submission ID, then check parameters in the Parameter dropdown. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
+      <li>Choose a site, a year and a Submission ID (Status narrows the Submission ID list), then check parameters in the Parameter dropdown. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests are shown together. Circles mark suspect readings and crosses mark failed readings, colored by test.</li>
       <li>Check a parameter under Show tests for to show its test markers and its editable threshold table. All test limits are editable in the table. Values use the selected parameter units, except SD and repeat counts where labeled. Changing a limit updates all plotted flags immediately. Reset thresholds restores the calibration defaults from thresholds_main.yaml.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize writes the submission to the final data table. Finalize but need another QA holds it until a different reviewer finalizes. Reject submission keeps it out of the final table.</li>
@@ -166,6 +166,9 @@
   <div id="workspace" class="workspace" data-drawer="">
     <aside id="controls" class="card controls" data-section="data" aria-label="Submission controls">
       <div class="account"><span id="reviewer-email" class="account-email"></span><button id="sign-out" class="text-button" type="button">Sign out</button></div>
+      <label class="selector-label" for="site">Site <select id="site" disabled></select></label>
+      <label class="selector-label" for="year">Year <select id="year" disabled></select></label>
+      <label class="selector-label" for="status-filter">Status <select id="status-filter" disabled></select></label>
       <label class="selector-label" for="submission">Submission ID <select id="submission" disabled aria-busy="true"></select></label>
       <div id="parameter-picker" class="parameter-picker">
         <label id="parameter-label" for="parameter-toggle">Parameter</label>
@@ -260,6 +263,7 @@ const FIELDS = {
 const thresholds = {}, units = {}, reviewCache = {}, selections = {}, testChoice = {};
 let parameterChecks=[];
 let loadedSubmission = null;
+let LIST = [];
 const BLANK = {id:'',meta:{},row_count:0,start:null,end:null,series:{}};
 const currentSubmission = () => D.submissions[$('submission').value] || BLANK;
 const seriesById = id => currentSubmission().series[id];
@@ -352,7 +356,8 @@ async function api(method, url, body) {
 function setStatusLabel(id,status) {
   submissionStatus[id]=status;
   const option=[...$('submission').options].find(o=>o.value===id);
-  if (option) option.text=id+' ('+(STATUS_LABELS[status]||status)+')';
+  const item=LIST.find(s=>s.submissionId===id);
+  if (option&&item) option.text=submissionLabel(item);
 }
 function collectThresholds(id) {
   const sub=D.submissions[id], out={};
@@ -658,7 +663,7 @@ function showSubmission() {
 let loadToken=0;
 async function selectSubmission() {
   const id=$('submission').value, token=++loadToken;
-  if (!id) return;
+  if (!id) { showSubmission(); return; }
   if (!D.submissions[id]) {
     message('app-message','Loading submission '+id+'.');
     try {
@@ -682,7 +687,38 @@ function setSubmissionListLoading(loading) {
   $('review-page').inert=loading;
   $('review-page').setAttribute('aria-busy',String(loading));
   $('submission').setAttribute('aria-busy',String(loading));
-  $('submission').disabled=loading||!$('submission').options.length;
+  if (loading) for (const id of ['site','year','status-filter','submission']) $(id).disabled=true;
+}
+const siteKey = s => s.siteId||'none';
+const statusOf = s => submissionStatus[s.submissionId]||s.status;
+const submissionLabel = s => [s.submissionId,s.sensorType,STATUS_LABELS[statusOf(s)]||statusOf(s)].filter(Boolean).join(' \u00b7 ');
+function fillChoice(select,items,placeholder,single=true) {
+  const keep=select.value;
+  populate(select,[['',placeholder],...items],keep);
+  if (single&&items.length===1) select.value=items[0][0];
+  select.disabled=!items.length;
+}
+function renderSites() {
+  const sites=new Map();
+  for (const s of LIST) if (!sites.has(siteKey(s))) sites.set(siteKey(s),s.siteId?(s.estuaryName?s.siteId+' \u00b7 '+s.estuaryName:s.siteId):'Unknown site');
+  fillChoice($('site'),[...sites].sort((a,b)=>a[1]<b[1]?-1:1),'Choose site');
+  renderYears();
+}
+function renderYears() {
+  const site=$('site').value;
+  const years=[...new Set(LIST.filter(s=>siteKey(s)===site).flatMap(s=>s.years||[]))].sort((a,b)=>a-b).map(y=>[String(y),String(y)]);
+  fillChoice($('year'),years,'Choose year');
+  renderSubmissionChoices();
+}
+function renderSubmissionChoices() {
+  const site=$('site').value, year=Number($('year').value), status=$('status-filter').value, open=$('submission').value;
+  const shown=$('year').value?LIST.filter(s=>siteKey(s)===site&&(s.years||[]).includes(year)&&(!status||statusOf(s)===status||s.submissionId===open)):[];
+  fillChoice($('submission'),shown.map(s=>[s.submissionId,submissionLabel(s)]),'Choose submission',false);
+}
+function afterChoice(render) {
+  const before=$('submission').value;
+  render();
+  return $('submission').value!==before?selectSubmission():undefined;
 }
 async function loadSubmissionList() {
   const items=[];
@@ -693,9 +729,12 @@ async function loadSubmissionList() {
       items.push(...data.items);
       if (items.length>=data.total||!data.items.length) break;
     }
-    populate($('submission'),items.map(s=>[s.submissionId,s.submissionId+' ('+s.statusLabel+')']));
+    LIST=items;
     for (const s of items) submissionStatus[s.submissionId]=s.status;
     if (!items.length) { message('app-message','No submissions available.'); return; }
+    populate($('status-filter'),[['','All'],...Object.entries(STATUS_LABELS)]);
+    $('status-filter').disabled=false;
+    renderSites();
     await selectSubmission();
   } catch (err) {
     message('app-message',err.message,true);
@@ -886,6 +925,9 @@ function draw() {
   enqueue(()=>seq===drawSeq?renderPlot():undefined);
 }
 $('submission').onchange=selectSubmission;
+$('site').onchange=()=>afterChoice(renderYears);
+$('year').onchange=()=>afterChoice(renderSubmissionChoices);
+$('status-filter').onchange=()=>afterChoice(renderSubmissionChoices);
 $('parameter-toggle').onclick=()=>{if($('parameter-options').hidden)openParameterOptions();else closeParameterOptions();};
 $('parameter-toggle').onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();openParameterOptions(true);}};
 $('parameter-options').onkeydown=e=>{

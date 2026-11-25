@@ -44,6 +44,24 @@ class FakeStore:
                 rows.append(row)
         return rows[offset:offset + limit], len(rows)
 
+    def submission_sites(self, ids):
+        out = {}
+        for sid in ids:
+            rows = self.raw.get(sid, [])
+            if not rows:
+                continue
+            counts = {}
+            for r in rows:
+                if r.get("siteid"):
+                    counts[r["siteid"]] = counts.get(r["siteid"], 0) + 1
+            site = min(counts, key=lambda k: (-counts[k], k)) if counts else None
+            sensors = [r.get("sensortype") for r in rows if r.get("sensortype")]
+            stamps = [r["samplecollectiontimestamp"] for r in rows]
+            out[sid] = {"submissionid": sid, "siteid": site, "estuaryname": (self.sites.get(site) or {}).get("estuary_name"),
+                        "sensortype": max(set(sensors), key=sensors.count) if sensors else None,
+                        "first_ts": min(stamps), "last_ts": max(stamps)}
+        return out
+
     def submission_exists(self, sid):
         return any(str(r["samplecollectiontimestamp"]) >= MIN_DATA_DATE for r in self.raw.get(sid, []))
 

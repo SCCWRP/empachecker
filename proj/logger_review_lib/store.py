@@ -207,6 +207,28 @@ class Store:
             r.pop("total")
         return rows, total
 
+    def submission_sites(self, ids):
+        """{submissionid: {siteid, estuaryname, sensortype, first_ts, last_ts}} for the given ids, from the raw rows.
+
+        siteid is the most common site of the submission (ties: the smaller id), sensortype its most common
+        sensor type, first_ts and last_ts the earliest and latest reading. Reads every raw row of the ids
+        through the submissionid index, so call it with one page of ids, not thousands."""
+        sql = text(f"""
+            WITH r AS (
+              SELECT submissionid, siteid, sensortype, samplecollectiontimestamp AS ts FROM {RAW}
+              WHERE submissionid = ANY(CAST(:ids AS bigint[]))),
+            span AS (SELECT submissionid, min(ts) AS first_ts, max(ts) AS last_ts,
+                            mode() WITHIN GROUP (ORDER BY sensortype) AS sensortype FROM r GROUP BY submissionid),
+            per_site AS (SELECT submissionid, siteid, count(*) AS n FROM r WHERE siteid IS NOT NULL GROUP BY submissionid, siteid),
+            top_site AS (SELECT DISTINCT ON (submissionid) submissionid, siteid FROM per_site ORDER BY submissionid, n DESC, siteid),
+            names AS (SELECT siteid, min(estuaryname) AS estuaryname FROM sde.search
+                      WHERE siteid IN (SELECT siteid FROM top_site) GROUP BY siteid)
+            SELECT span.submissionid, top_site.siteid, names.estuaryname, span.sensortype, span.first_ts, span.last_ts
+            FROM span LEFT JOIN top_site ON top_site.submissionid = span.submissionid
+                      LEFT JOIN names ON names.siteid = top_site.siteid""")
+        with self.engine.connect() as c:
+            return {int(r["submissionid"]): dict(r) for r in c.execute(sql, {"ids": [int(i) for i in ids]}).mappings()}
+
     def submission_exists(self, sid):
         """True when the submission has a reading on or after MIN_DATA_DATE (the same rule as the list)."""
         sql = text(f"SELECT 1 FROM {RAW} WHERE submissionid = :sid AND samplecollectiontimestamp >= :min_date LIMIT 1")

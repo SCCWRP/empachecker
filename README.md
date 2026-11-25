@@ -64,6 +64,11 @@ endpoints treat any other id as not found. Set `LOGGER_REVIEW_SUBMISSION_IDS` to
 `proj/config/config.json` (or `REVIEW_SUBMISSION_IDS = None`) to open every eligible submission
 again.
 
+The left panel picks a submission with Site, Year and Submission ID dropdowns (plus a Status filter that
+narrows the Submission ID list). `GET /logger-review/api/submissions` adds `siteId`, `estuaryName`,
+`sensorType` and `years` to each item, computed by `Store.submission_sites` from the raw rows of the page of
+ids returned (cost grows with the number of raw rows of those ids, so it is cheap for the 5 test submissions).
+
 Each series has a Unit selector above its threshold table (the recorded unit first, then the other
 allowed units from the checker's `lu_*_unit` tables). Picking a unit treats the values as recorded in it:
 the server sends `defaults_by_unit` (built with `thresholds_for_raw`, so the page does no unit math), the

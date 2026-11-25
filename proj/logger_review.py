@@ -303,6 +303,14 @@ def require_all_reviewed(rows, reviewed, sites):
     raise ApiError(409, "parameters_not_reviewed", "Review every parameter before finalizing: " + ", ".join(names) + ".")
 
 
+def reading_years(first, last):
+    """Calendar years from the first to the last reading, e.g. Dec 2025 to Apr 2026 gives [2025, 2026]."""
+    if first is None or last is None:
+        return []
+    year = lambda v: v.year if hasattr(v, "year") else int(str(v)[:4])
+    return list(range(year(first), year(last) + 1))
+
+
 @logger_review.get("/logger-review/api/submissions")
 def list_submissions():
     reviewer_or_401()
@@ -319,12 +327,15 @@ def list_submissions():
     ids = review_ids()
     ids = eligible_ids() if ids is None else sorted(ids, reverse=True)
     rows, total = store().list_submissions(status, limit, offset, ids)
+    spans = store().submission_sites([r["submissionid"] for r in rows]) if rows else {}
     items = []
     for r in rows:
+        sp = spans.get(r["submissionid"]) or {}
         items.append({"submissionId": str(r["submissionid"]), "datatype": r.get("datatype"),
                       "submittedBy": r.get("login_email"), "submittedAt": r.get("time_stamp"),
-                      "estuary": r.get("login_estuary"), "siteId": r.get("login_siteid"),
-                      "station": r.get("login_stationno"), "sensorType": r.get("login_sensortype"),
+                      "estuary": r.get("login_estuary"), "siteId": sp.get("siteid") or r.get("login_siteid"),
+                      "estuaryName": sp.get("estuaryname"), "years": reading_years(sp.get("first_ts"), sp.get("last_ts")),
+                      "station": r.get("login_stationno"), "sensorType": sp.get("sensortype") or r.get("login_sensortype"),
                       "sensorId": r.get("login_sensorid"), "fileName": r.get("original_filename"),
                       "status": r["review_status"], "statusLabel": STATUS_LABEL[r["review_status"]],
                       "reviewerEmail": r.get("reviewer_email"), "secondReviewerEmail": r.get("second_reviewer_email")})

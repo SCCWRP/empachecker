@@ -78,6 +78,41 @@ def test_list_is_every_raw_submission_newest_first(store):
     assert c.get("/logger-review/api/submissions?limit=2&offset=2").get_json()["items"][0]["submissionId"] == "1729879198"
 
 
+def test_list_items_carry_site_estuary_sensor_and_years(store):
+    items = {i["submissionId"]: i for i in make(store).get("/logger-review/api/submissions").get_json()["items"]}
+    one = items[str(SID)]
+    assert one["siteId"] == "CC-PAJ" and one["estuaryName"] == "Pajaro River" and one["sensorType"] == "CTD"
+    assert one["years"] == [2025]
+    assert items["1770672364"]["siteId"] == "CC-CAR" and items["1770672364"]["estuaryName"] == "Carmel River"
+
+
+def test_list_years_span_two_calendar_years(store, raw):
+    raw[SID][0]["samplecollectiontimestamp"] = "2025-12-30T00:00:00"
+    raw[SID][-1]["samplecollectiontimestamp"] = "2026-04-02T00:00:00"
+    items = {i["submissionId"]: i for i in make(store).get("/logger-review/api/submissions").get_json()["items"]}
+    assert items[str(SID)]["years"] == [2025, 2026]
+
+
+def test_list_site_comes_from_raw_when_tracking_is_missing_or_null(store, raw):
+    no_tracking = {i["submissionId"]: i for i in make(store).get("/logger-review/api/submissions").get_json()["items"]}["1729879198"]
+    assert no_tracking["siteId"] == "CC-PAJ" and no_tracking["years"] == [2024]
+    store.tracking[1]["login_siteid"] = None
+    store.tracking[1]["login_sensortype"] = None
+    item = {i["submissionId"]: i for i in make(store).get("/logger-review/api/submissions").get_json()["items"]}[str(SID)]
+    assert item["siteId"] == "CC-PAJ" and item["sensorType"] == "CTD"
+
+
+def test_list_site_is_the_most_common_site_of_the_submission(store, raw):
+    for r in raw[SID][:3]:
+        r["siteid"] = "CC-CAR"
+    item = {i["submissionId"]: i for i in make(store).get("/logger-review/api/submissions").get_json()["items"]}[str(SID)]
+    assert item["siteId"] == "CC-PAJ"          # the other rows still outnumber the 3 changed ones
+    for r in raw[SID]:
+        r["siteid"] = "CC-CAR"
+    item = {i["submissionId"]: i for i in make(store).get("/logger-review/api/submissions").get_json()["items"]}[str(SID)]
+    assert item["siteId"] == "CC-CAR" and item["estuaryName"] == "Carmel River"
+
+
 @pytest.mark.parametrize("query", ["status=bogus", "limit=0", "limit=9999", "limit=x", "offset=-1"])
 def test_list_validation(store, query):
     r = make(store).get("/logger-review/api/submissions?" + query)

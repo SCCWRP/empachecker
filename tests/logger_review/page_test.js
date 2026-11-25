@@ -12,7 +12,7 @@ const reviewedReview = { ...emptyReview, reviewedParameters: FIRST_KEYS };
 function makeRoutes(state) {
   return (method, url, body) => {
     if (method === 'GET' && url.startsWith('/logger-review/api/submissions?')) {
-      return { status: 200, json: { total: 3, items: IDS.map(id => ({ submissionId: id, status: state.statuses?.[id] || 'not_reviewed', statusLabel: state.labels?.[id] || 'Not reviewed' })) } };
+      return { status: 200, json: { total: (state.items || IDS).length, items: (state.items || IDS.map(id => ({ submissionId: id, siteId: 'S1', estuaryName: 'Bolsa Chica', sensorType: 'troll', years: [2024] }))).map(it => ({ ...it, status: state.statuses?.[it.submissionId] || 'not_reviewed', statusLabel: state.labels?.[it.submissionId] || 'Not reviewed' })) } };
     }
     const m = url.match(/^\/logger-review\/api\/submissions\/(\d+)(\/review|\/decision)?$/);
     if (method === 'GET' && m) {
@@ -34,6 +34,9 @@ function makeRoutes(state) {
 }
 const puts = app => app.calls.filter(c => c.method === 'PUT');
 const posts = app => app.calls.filter(c => c.method === 'POST');
+// single site and year are preselected, so opening the first submission is one choice
+const choose = async (app, id) => { app.ids.submission.value = id; await app.ids.submission.onchange(); };
+const bootOpen = async (routes, id = '1770678690') => { const app = boot(routes); await sleep(50); await choose(app, id); await sleep(20); return app; };
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok', name); };
 
@@ -56,7 +59,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(loadingApp.ids.submission.options.length,0);
   finishList(pendingRoutes('GET','/logger-review/api/submissions?limit=1000&offset=0'));
   await sleep(50);
-  assert.equal(loadingApp.ids.submission.options.length,3);
+  assert.equal(loadingApp.ids.submission.options.length,4);   // placeholder and 3 submissions of the preselected site and year
   assert.equal(loadingApp.ids.submission.disabled,false);
   assert.equal(loadingApp.ids['review-page'].inert,false);
   assert.equal(loadingApp.ids['review-page'].attrs['aria-busy'],'false');
@@ -66,12 +69,12 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const detailPending=new Promise(resolve=>{finishDetail=resolve;});
   const loadingDetail=boot((method,url,body)=>/submissions\/\d+$/.test(url)?detailPending:pendingRoutes(method,url,body));
   await sleep(20);
-  assert.equal(loadingDetail.ids.submission.options.length,3);
-  assert.equal(loadingDetail.ids['submission-loading'].hidden,false);
-  assert.equal(loadingDetail.ids['review-page'].inert,true);
+  loadingDetail.ids.submission.value='1770678690'; loadingDetail.ids.submission.onchange(); await sleep(20);
+  assert.equal(loadingDetail.ids.submission.options.length,4);
+  assert.equal(loadingDetail.ids['app-message'].textContent,'Loading submission 1770678690.');
   finishDetail(pendingRoutes('GET','/logger-review/api/submissions/1770678690'));
   await sleep(50);
-  assert.equal(loadingDetail.ids['submission-loading'].hidden,true);
+  assert.equal(loadingDetail.ids['app-message'].textContent,'');
   assert.equal(loadingDetail.ids['review-page'].inert,false);
   const failedList=boot(()=>({status:503,json:{error:{message:'Submissions could not be loaded.'}}}));
   await sleep(20);
@@ -90,16 +93,69 @@ const ok = (name) => { passed++; console.log('ok', name); };
 
   // load list and first submission
   let state = { statuses: { '1770672364': 'finalized' }, labels: { '1770672364': 'Finalized' } };
-  let app = boot(makeRoutes(state)); await sleep(50);
-  assert.deepEqual(app.ids.submission.options.map(o => o.text), ['1770678690 (Not reviewed)', '1770672364 (Finalized)', '1729879198 (Not reviewed)']);
+  let app = await bootOpen(makeRoutes(state));
+  assert.deepEqual(app.ids.submission.options.map(o => o.text), ['Choose submission', '1770678690 \u00b7 troll \u00b7 Not reviewed', '1770672364 \u00b7 troll \u00b7 Finalized', '1729879198 \u00b7 troll \u00b7 Not reviewed']);
   assert.equal(app.get("$('submission').value"), '1770678690');
   assert(app.get('Object.keys(D.submissions)').includes('1770678690'));
   assert.equal(app.ids['review-message'].textContent, '');
   assert.equal(app.ids.finalize.disabled, false);
   ok('submission list with status, payload loaded from API');
 
+
+  // Site, Year, Status and Submission dropdowns
+  const MIX = [
+    { submissionId: '1770678690', siteId: 'CC-PAJ', estuaryName: 'Pajaro River', sensorType: 'troll', years: [2025, 2026] },
+    { submissionId: '1770672364', siteId: 'CC-PAJ', estuaryName: 'Pajaro River', sensorType: 'ctd', years: [2024] },
+    { submissionId: '1729879198', siteId: 'CC-CAR', estuaryName: 'Carmel River', sensorType: 'troll', years: [2024] },
+    { submissionId: '1', siteId: 'XX-1', estuaryName: null, sensorType: null, years: [2024] }];
+  state = { items: MIX, statuses: { '1770672364': 'finalized', '1': 'draft' }, labels: { '1770672364': 'Finalized', '1': 'Draft' } };
+  app = boot(makeRoutes(state)); await sleep(50);
+  const texts = id => app.ids[id].options.map(o => o.text), vals = id => app.ids[id].options.map(o => o.value);
+  assert.deepEqual(texts('site'), ['Choose site', 'CC-CAR · Carmel River', 'CC-PAJ · Pajaro River', 'XX-1']);
+  assert.equal(app.ids.year.disabled, true); assert.equal(app.ids.submission.disabled, true);
+  assert.equal(app.ids.site.value, ''); assert.equal(app.get('loadedSubmission'), null);
+  assert(!app.calls.some(c => /submissions\/\d+$/.test(c.url)), 'no submission opens by itself');
+  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange();
+  assert.deepEqual(vals('year'), ['', '2024', '2025', '2026']);
+  assert.equal(app.ids.year.disabled, false); assert.equal(app.ids.year.value, '');
+  assert.equal(app.ids.submission.disabled, true);
+  app.ids.year.value = '2026'; await app.ids.year.onchange();
+  assert.deepEqual(texts('submission'), ['Choose submission', '1770678690 · troll · Not reviewed']);   // spans 2025 and 2026
+  app.ids.year.value = '2024'; await app.ids.year.onchange();
+  assert.deepEqual(texts('submission'), ['Choose submission', '1770672364 · ctd · Finalized']);
+  // a site with one year preselects it, a submission without sensor type shows only id and status
+  app.ids.site.value = 'XX-1'; await app.ids.site.onchange();
+  assert.deepEqual(vals('year'), ['', '2024']); assert.equal(app.ids.year.value, '2024');
+  assert.deepEqual(texts('submission'), ['Choose submission', '1 · Draft']);
+  assert.equal(app.ids.submission.value, '', 'single submission is not opened');
+  assert(!app.calls.some(c => /submissions\/\d+$/.test(c.url)));
+  // status narrows the submission options
+  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); app.ids.year.value = '2024'; await app.ids.year.onchange();
+  app.ids['status-filter'].value = 'draft'; await app.ids['status-filter'].onchange();
+  assert.deepEqual(vals('submission'), ['']);
+  app.ids['status-filter'].value = 'finalized'; await app.ids['status-filter'].onchange();
+  assert.deepEqual(vals('submission'), ['', '1770672364']);
+  assert.deepEqual(texts('status-filter'), ['All', 'Not reviewed', 'Draft', 'Needs another QA', 'Finalized', 'Rejected']);
+  // choosing a submission opens it
+  app.ids.submission.value = '1770672364'; await app.ids.submission.onchange(); await sleep(30);
+  assert.equal(app.get('loadedSubmission'), '1770672364');
+  assert(app.calls.some(c => c.method === 'GET' && c.url === '/logger-review/api/submissions/1770672364'));
+  // a status label updates after a save and the open submission stays listed under the filter
+  app.ids.notes.value = 'x'; app.ids.notes.oninput(); await sleep(750);
+  assert.deepEqual(texts('submission'), ['Choose submission', '1770672364 · ctd · Draft']);
+  app.ids['status-filter'].value = ''; await app.ids['status-filter'].onchange();
+  assert.equal(app.get('loadedSubmission'), '1770672364');
+  // changing site closes the open submission
+  app.ids.site.value = 'CC-CAR'; await app.ids.site.onchange();
+  assert.equal(app.get('loadedSubmission'), null); assert.equal(app.ids.submission.value, '');
+  // one site only: preselected, with its year
+  state = { items: MIX.slice(2, 3) }; app = boot(makeRoutes(state)); await sleep(50);
+  assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024'); assert.equal(app.ids.submission.value, '');
+  assert.deepEqual(texts('submission'), ['Choose submission', '1729879198 · troll · Not reviewed']);
+  ok('site, year, status and submission dropdowns cascade, preselect, narrow and open');
+
   // Reviewed checkboxes: one per series, buttons wait for all of them, state is saved with the draft
-  state = { review: emptyReview }; app = boot(makeRoutes(state)); await sleep(50);
+  state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
   const reviewedBoxes = () => app.ids['reviewed-options'].children.map(l => l.children[0]);
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
   assert.equal(app.ids['reviewed-picker'].hidden, false);
@@ -121,20 +177,20 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
   assert.equal(app.ids.finalize.disabled, true);
   // reopening restores the saved ticks
-  state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = boot(makeRoutes(state)); await sleep(50);
+  state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
   assert.deepEqual(reviewedBoxes().map(b => b.checked), FIRST_KEYS.map((k, i) => i === 0));
   assert.equal(app.ids.finalize.disabled, true);
   ok('reviewed checkboxes per series gate Finalize buttons, save with the draft and restore');
 
   // server refusal is shown as the message
   state = { review: reviewedReview, postError: { status: 409, json: { error: { code: 'parameters_not_reviewed', message: 'Review every parameter before finalizing: Salinity.' } } } };
-  app = boot(makeRoutes(state)); await sleep(50);
+  app = await bootOpen(makeRoutes(state));
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(app.ids['review-message'].textContent, 'Review every parameter before finalizing: Salinity.');
   ok('parameters_not_reviewed from the server is shown');
 
   state = { statuses: { '1770672364': 'finalized' }, labels: { '1770672364': 'Finalized' } };
-  app = boot(makeRoutes(state)); await sleep(50);
+  app = await bootOpen(makeRoutes(state));
   // notes debounce, then thresholds in the body
   app.ids.notes.value = 'a'; app.ids.notes.oninput(); app.ids.notes.value = 'ab'; app.ids.notes.oninput();
   assert.equal(puts(app).length, 0);
@@ -146,7 +202,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const keys = app.get("Object.keys(D.submissions['1770678690'].series)");
   assert.deepEqual(Object.keys(body.thresholds).sort(), [...keys].sort());
   assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
-  assert.equal(app.ids.submission.options[0].text, '1770678690 (Draft)');
+  assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Draft');
   ok('notes save is debounced, body carries thresholds, status message');
 
   // immediate save on remove fails
@@ -171,13 +227,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(posts(app).length, 1); assert.deepEqual(posts(app)[0].body, { decision: 'finalized' });
   assert(/^Finalized\. .* PT$/.test(app.ids['review-message'].textContent), app.ids['review-message'].textContent);
-  assert.equal(app.ids.submission.options[0].text, '1770678690 (Finalized)');
+  assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Finalized');
   ok('finalize posts the decision and shows the status');
 
   // edit after finalize returns to draft
   app.ids.notes.value = 'abc'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
-  assert.equal(app.ids.submission.options[0].text, '1770678690 (Draft)');
+  assert.equal(app.ids.submission.options[1].text, '1770678690 \u00b7 troll \u00b7 Draft');
   ok('editing returns to draft');
 
   // reject needs a note
@@ -192,7 +248,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   ok('reject needs a note, sends pending edits first');
 
   // first decision with no saved review sends a draft first
-  state = {}; app = boot(makeRoutes(state)); await sleep(50);
+  state = {}; app = await bootOpen(makeRoutes(state));
   app.ids['finalize-qa'].onclick(); await sleep(60);
   assert.equal(puts(app).length, 1); assert.equal(posts(app).length, 1);
   assert(/^Finalized\. Needs another QA\. /.test(app.ids['review-message'].textContent));
@@ -201,7 +257,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // 409 message shown
   state = { review: { ...reviewedReview, exists: true, status: 'needs_another_qa', decidedAt: '2026-11-11T20:00:00Z' },
             postError: { status: 409, json: { error: { code: 'same_reviewer', message: 'A different reviewer must finalize a submission that needs another QA.' } } } };
-  app = boot(makeRoutes(state)); await sleep(50);
+  app = await bootOpen(makeRoutes(state));
   assert(/^Finalized\. Needs another QA\./.test(app.ids['review-message'].textContent));
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(puts(app).length, 0);
@@ -210,14 +266,14 @@ const ok = (name) => { passed++; console.log('ok', name); };
   ok('second reviewer conflict shown, no extra save');
 
   // save failure
-  state = { putError: true }; app = boot(makeRoutes(state)); await sleep(50);
+  state = { putError: true }; app = await bootOpen(makeRoutes(state));
   app.ids['remove-fails'].checked = true; app.ids['remove-fails'].onchange(); await sleep(30);
   assert.equal(app.ids['review-message'].textContent, 'Not saved. Database error.');
   assert(app.ids['review-message'].classes.has('error'));
   ok('failed save shows an error');
 
   // too large
-  state = { getError: 413 }; app = boot(makeRoutes(state)); await sleep(50);
+  state = { getError: 413 }; app = await bootOpen(makeRoutes(state));
   assert.equal(app.ids['app-message'].textContent, 'Submission is too large.');
   assert.equal(app.ids.finalize.disabled, true);
   ok('413 shows the message and disables review buttons');
@@ -226,13 +282,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const p = payload('1770678690'); const k = Object.keys(p.series)[0];
   const saved = JSON.parse(JSON.stringify(p.series[k].defaults)); saved.range.fail_max = 77;
   state = { review: { ...emptyReview, exists: true, notes: 'hello', removeFails: true, thresholds: { [k]: saved } } };
-  app = boot(makeRoutes(state)); await sleep(50);
+  app = await bootOpen(makeRoutes(state));
   assert.equal(app.get(`thresholdsFor('${k}').range.fail_max`), 77);
   assert.equal(app.ids.notes.value, 'hello'); assert.equal(app.ids['remove-fails'].checked, true);
   ok('saved thresholds, notes and switches are restored');
   // hover: timestamp plus one line per plotted parameter, nothing else
   state = { review: { ...emptyReview, exists: true, removedPeriods: [{ start: p.series[k].timestamps[1], end: p.series[k].timestamps[1] }] } };
-  app = boot(makeRoutes(state)); await sleep(50);
+  app = await bootOpen(makeRoutes(state));
   const spec = JSON.parse(JSON.stringify(app.get('(() => { const sp = plotSpec(plottedEntries()); return {traces: sp.traces.map(t => ({text: t.text, hovertemplate: t.hovertemplate, uid: t.uid, hovermode: null, x: t.x})), layout: {hovermode: sp.layout.hovermode}}; })()')));
   assert.equal(spec.layout.hovermode, 'closest');
   const entries = app.get('plottedEntries().map(([id,s])=>[s.label,s.unit,s.timestamps[0],s.zones[0],s.x[0]])');
@@ -248,7 +304,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(removedLine.length, 0);
   ok('hover shows only the timestamp and plotted values, removed readings omitted');
   // single choice test picker
-  state = {}; app = boot(makeRoutes(state)); await sleep(50);
+  state = {}; app = await bootOpen(makeRoutes(state));
   // the QC test picker is a single-choice radio group, not tabs
   assert(!/test-tab/.test(html) && /id="test-options"[^>]*role="radiogroup"/.test(html) && !/id="test-options"[^>]*role="tab/.test(html));
   const radios = () => app.ids['test-options'].children.map(l => l.children[0]);
@@ -335,11 +391,11 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(puts(app).at(-1).body.thresholds[kp].unit, 'mbar');
     // reopening restores the saved unit with its converted thresholds, and a saved edit on top
     state = { review: { ...emptyReview, exists: true, thresholds: { [kp]: { unit: 'mbar' } } } };
-    app = boot(makeRoutes(state)); await sleep(50);
+    app = await bootOpen(makeRoutes(state));
     assert.equal(app.get(`unitFor('${kp}')`), 'mbar');
     assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults_by_unit.mbar);
     state = { review: { ...emptyReview, exists: true, thresholds: { [kp]: { unit: 'mbar', range: { fail_max: 1500 } } } } };
-    app = boot(makeRoutes(state)); await sleep(50);
+    app = await bootOpen(makeRoutes(state));
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_max`), 1500);
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), ps.defaults_by_unit.mbar.range.fail_min);
     choose('pressure');
@@ -348,10 +404,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
     // a recorded unit that is not in the options is still offered
     const odd = JSON.parse(JSON.stringify(payload('1770678690')));
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
-    const oddApp = boot((m, u, b) => (m === 'GET' && /submissions\/\d+$/.test(u)) ? { status: 200, json: { submission: odd, review: reviewedReview } } : makeRoutes({})(m, u, b)); await sleep(50);
+    const oddApp = await bootOpen((m, u, b) => (m === 'GET' && /submissions\/\d+$/.test(u)) ? { status: 200, json: { submission: odd, review: reviewedReview } } : makeRoutes({})(m, u, b));
     oddApp.get(`testChoice[$('submission').value]='pressure'; renderTabs();`);
     assert.deepEqual(oddApp.ids['threshold-panel'].children[0].children[0].children[1].options.map(o => o.value), ['dbar', 'cmH2O']);
-    state = {}; app = boot(makeRoutes(state)); await sleep(50);
+    state = {}; app = await bootOpen(makeRoutes(state));
     choose('');
   }
   ok('unit selector converts thresholds, redraws, labels the axis, saves and restores the unit');
@@ -378,7 +434,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/class="group-label">Periods</.test(html));
   assert(!/Remove all points that fail|Remove points within the period|Mark points within the period/.test(html));
   assert(radios().every(r => r.className === 'round-check'));
-  state = {}; app = boot(makeRoutes(state)); await sleep(50);
+  state = {}; app = await bootOpen(makeRoutes(state));
   const dragmode = () => app.get('plotSpec(plottedEntries()).layout.dragmode');
   const btn = id => app.ids[id];
   // switch behaves like the old option and saves
@@ -470,7 +526,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const mstate = { review: undefined };
   const mroutes = (method, url, body) => (method === 'GET' && /submissions\/\d+$/.test(url))
     ? { status: 200, json: { submission: multi, review: emptyReview } } : makeRoutes(mstate)(method, url, body);
-  app = boot(mroutes); await sleep(50);
+  app = await bootOpen(mroutes);
   for (const b of ['finalize', 'finalize-qa', 'reject']) assert.equal(app.ids[b].disabled, true, b);
   assert(app.ids['review-message'].textContent.includes('This submission has more than one sensor and cannot be finalized here yet.'));
   app.ids.notes.value = 'draft'; app.ids.notes.oninput(); await sleep(750);
