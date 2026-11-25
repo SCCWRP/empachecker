@@ -20,10 +20,7 @@ THRESHOLDS_FILE = LIB_DIR / "thresholds_main.json"
 PARAMS = ["h2otemp", "conductivity", "salinity", "do", "do_pct", "depth", "pressure",
           "atmospheric_pressure", "qvalue", "ph", "turbidity", "chlorophyll", "orp"]
 FIXED_UNITS = {"do_pct": "%", "qvalue": "unitless", "ph": "pH units"}
-LABELS = {"h2otemp": "Temperature", "conductivity": "Conductivity", "salinity": "Salinity",
-          "do": "Dissolved oxygen", "do_pct": "Dissolved oxygen saturation", "depth": "Depth",
-          "pressure": "Pressure", "atmospheric_pressure": "Atmospheric pressure", "qvalue": "Q-value",
-          "ph": "pH", "turbidity": "Turbidity", "chlorophyll": "Chlorophyll", "orp": "ORP"}
+LABELS = {p: "raw_" + p for p in PARAMS}   # the exact raw column each series is read from (Duy: no interpreted names)
 OFFSET_HOURS = {"UTC": 0, "PDT": 7, "PST": 8}
 MISSING_VALUE = -88
 

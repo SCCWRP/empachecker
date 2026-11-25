@@ -422,13 +422,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const fails = () => app.get(`(() => { const s = seriesById('${kp}'); const f = QC.run({...s, x: Float64Array.from(s.x, v => v === null ? NaN : v)}, thresholdsFor('${kp}')); return Array.from(QC.worst(f)).filter(v => v === 4).length; })()`);
     const axisTitles = () => Object.entries(JSON.parse(JSON.stringify(app.get('plotSpec(plottedEntries()).layout')))).filter(([n, v]) => /^yaxis/.test(n)).map(([, v]) => v.title.text);
     assert.equal(fails(), 44);
-    assert(axisTitles().includes('Pressure (cmH2O)'));
+    assert(axisTitles().includes('raw_pressure (cmH2O)'));
     app.get(`thresholdsFor('${kp}').range.fail_max = 1`);
     select().value = 'kPa'; select().onchange(); await sleep(30);
     assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults_by_unit.kPa);   // edits replaced by the converted defaults
     assert.equal(app.get(`thresholdsFor('${kp}').range.fail_min`), 1040 / 10.1972);
     assert.equal(fails(), 360);
-    assert(axisTitles().includes('Pressure (kPa, recorded as cmH2O)'));
+    assert(axisTitles().includes('raw_pressure (kPa, recorded as cmH2O)'));
     assert.equal(app.ids['app-message'].textContent, '');
     assert.equal(table().children[1].children[1].children[0].children[1].children[0].value, String(ps.defaults_by_unit.kPa.range.suspect_min));   // table shows converted numbers
     assert.equal(puts(app).at(-1).body.thresholds[kp].unit, 'kPa');
@@ -449,7 +449,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(app.ids['app-message'].textContent, '');
     assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults); assert.equal(fails(), 44);
     assert(!('unit' in puts(app).at(-1).body.thresholds[kp]));
-    assert(axisTitles().includes('Pressure (cmH2O)'));
+    assert(axisTitles().includes('raw_pressure (cmH2O)'));
     // Reset thresholds keeps the chosen unit
     select().value = 'mbar'; select().onchange(); await sleep(30);
     app.get(`thresholdsFor('${kp}').range.fail_max = 5`);
@@ -463,7 +463,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(app.get(`unitFor('${kp}')`), 'cmH2O');
     assert.deepEqual(app.get(`thresholdsFor('${kp}')`), ps.defaults); assert.equal(fails(), 44);
     assert(!('unit' in puts(app).at(-1).body.thresholds[kp]));
-    assert(axisTitles().includes('Pressure (cmH2O)'));
+    assert(axisTitles().includes('raw_pressure (cmH2O)'));
     assert.equal(app.ids['app-message'].textContent, '');
     assert.equal(table().children[1].children[1].children[0].children[1].children[0].value, String(ps.defaults.range.suspect_min));
     // Yes again keeps the recorded unit until one is chosen; the answer is remembered per parameter
@@ -485,7 +485,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(app.ids['unit-no'].checked, false);
     assert.equal(app.ids['unit-field'].hidden, false);
     assert.equal(select().value, 'mbar');
-    assert(axisTitles().includes('Pressure (mbar, recorded as cmH2O)'));
+    assert(axisTitles().includes('raw_pressure (mbar, recorded as cmH2O)'));
     // a recorded unit that is not in the options is still offered
     const odd = JSON.parse(JSON.stringify(payload('1770678690')));
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
