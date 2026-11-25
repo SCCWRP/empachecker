@@ -118,7 +118,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(texts('submission'), ['1729879198']);
   assert.equal(app.get('loadedSubmission'), '1729879198'); assert.deepEqual(opened(), ['1729879198']);
   // duplicate estuary names show the siteid, and the label reads Estuary
-  assert(/for="site">Estuary <select id="site"/.test(html) && !/>Site </.test(html));
+  assert(/<span id="site-dd-label">Estuary<\/span><div id="site" class="dd">/.test(html) && !/>Site </.test(html));
   assert.deepEqual(app.get("(()=>{const o=LIST.slice();LIST.length=0;LIST.push({submissionId:'a',siteId:'B2',estuaryName:'Bay',years:[2024]},{submissionId:'b',siteId:'A1',estuaryName:'Bay',years:[2024]},{submissionId:'c',siteId:'Z9',estuaryName:'Alpha',years:[2024]},{submissionId:'d',years:[2024]});renderSites();const r=Array.from($('site').options,x=>x.text);LIST.length=0;o.forEach(x=>LIST.push(x));renderSites();return r;})()"), ['Alpha', 'Bay (A1)', 'Bay (B2)', 'Unknown site']);
   // changing site picks its newest year and first submission and opens it
   app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); await sleep(30);
@@ -168,7 +168,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const pick = key => { app.ids.parameter.value = key; app.ids.parameter.onchange(); };
   const optTexts = () => app.ids.parameter.options.map(o => o.text);
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
-  assert.equal(app.ids.parameter.tagName, 'SELECT');
+  assert.equal(app.ids.parameter.tagName, 'DIV'); assert.equal(typeof app.ids.parameter.add, 'function');
   assert.deepEqual(app.ids.parameter.options.map(o => o.value), FIRST_KEYS);
   assert.deepEqual(optTexts(), names);
   assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
@@ -383,8 +383,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(table().children[1].children[1].children.map(r => r.children[0].textContent), ['Range min', 'Range max', 'Spike', 'ROC (SD)', 'Min jump', 'Flatline (n)']);
   assert.equal(table().children[2].children[0].textContent, 'Reset thresholds');
   assert(!/Threshold table|Rate of change \(SD\)|Flatline \(repeats\)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
-  assert(/<div class="row2">\s*<label[^>]*for="site">[\s\S]*?for="year">/.test(html) && /<div class="row2">\s*<label[^>]*for="status-filter">[\s\S]*?for="submission">/.test(html), 'Site/Year and Status/Submission ID share rows');
+  assert(/<div class="row2">\s*<div class="selector-label"><span id="site-dd-label">[\s\S]*?id="year-dd-label"/.test(html) && /<div class="row2">\s*<div class="selector-label"><span id="status-filter-dd-label">[\s\S]*?id="submission-dd-label"/.test(html), 'Site/Year and Status/Submission ID share rows');
   assert(/@media \(max-width:600px\) \{ \.row2 \{ grid-template-columns:minmax\(0,1fr\)/.test(html), 'rows collapse at phone width');
+  assert(/\.row2 \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);[^}]*min-width:0/.test(html) && /\.threshold-table \{ width:100%;[^}]*table-layout:fixed/.test(html) && /select,input,textarea \{ width:100%; max-width:100%; min-width:0/.test(html), 'left panel grid, table and fields cannot overflow the panel');
   // changing the parameter under review keeps the overlay, moves markers, table and the locked checkbox
   const def = (k, f) => app.get(`seriesById('${k}').defaults.range.${f}`);
   app.get(`thresholdsFor('${k0}').range.fail_max = 111; thresholdsFor('${k1}').range.fail_max = 222;`);
@@ -720,6 +721,60 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids.workspace.hidden, false); assert.equal(app.ids['tab-expert'], undefined); assert.equal(app.ids['tab-units'], undefined);
   assert(!app.calls.some(c => c.url.includes('unit-review')), 'the page never calls the unit review API');
   ok('page opens straight into the expert review view, no tabs');
+
+  // Custom single-select dropdown used by the five left-panel controls.
+  {
+    const DD = ['site', 'year', 'status-filter', 'submission', 'parameter'];
+    const d = await bootOpen(makeRoutes({}));
+    const key = (el, k) => { const ev = { key: k, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }; el.children[0].onkeydown(ev); return ev; };
+    for (const id of DD) {
+      const host = d.ids[id], [trigger, panel] = host.children;
+      assert.equal(trigger.tagName, 'BUTTON'); assert.equal(trigger.attrs['aria-haspopup'], 'listbox'); assert.equal(trigger.attrs['aria-expanded'], 'false');
+      assert.equal(panel.attrs.role, 'listbox'); assert.equal(panel.hidden, true); assert.equal(trigger.textContent, host.options[host.selectedIndex].text);
+      assert(panel.parent === host && trigger.parent === host, 'panel is a child of the same wrapper as the trigger');
+      assert.equal(panel.children.length, host.options.length); assert(panel.children.every(o => o.attrs.role === 'option'));
+    }
+    assert(/\.dd \{ position:relative/.test(html) && /\.dd-panel \{ position:absolute; z-index:35; left:0; min-width:100%; top:calc\(100% \+ 2px\); max-height:240px; overflow-y:auto/.test(html), 'panel sits under the trigger inside a positioned wrapper');
+    assert(!/<select id="(site|year|status-filter|submission|parameter)"/.test(html), 'left panel has no native selects');
+    // click opens under the trigger, shows the selected option, click on an option selects it and fires the change handler
+    const yr = d.ids['status-filter'], [yt, yp] = yr.children; let changes = 0; const orig = yr.onchange; yr.onchange = () => { changes++; return orig(); };
+    yt.onclick(); assert.equal(yp.hidden, false); assert.equal(yt.attrs['aria-expanded'], 'true'); assert.equal(yp.classes.has('up'), false);
+    assert.equal(yp.children[yr.selectedIndex].attrs['aria-selected'], 'true'); assert.equal(yp.children.filter(o => o.attrs['aria-selected'] === 'true').length, 1);
+    const other = yr.options.findIndex(o => o.value !== yr.value && o.value); const val = yr.options[other].value;
+    await yp.children[other].onclick(); await sleep(30);
+    assert.equal(changes, 1); assert.equal(yr.value, val); assert.equal(yp.hidden, true); assert.equal(yt.attrs['aria-expanded'], 'false'); assert.equal(yt.textContent, yr.options[other].text); assert(yt.focused);
+    await yp.children[other].onclick(); assert.equal(changes, 1, 'choosing the current value does not fire change');
+    // keyboard
+    const sub = d.ids.submission, [st, sp] = sub.children, startIdx = sub.selectedIndex; assert(sub.options.length >= 3);
+    assert.equal(key(sub, 'ArrowDown').defaultPrevented, true); assert.equal(sp.hidden, false);
+    key(sub, 'ArrowDown'); assert.equal(sp.children[startIdx + 1].classes.has('active'), true); assert.equal(st.attrs['aria-activedescendant'], sp.children[startIdx + 1].id);
+    key(sub, 'ArrowUp'); key(sub, 'ArrowUp'); assert.equal(sp.children[Math.max(0, startIdx - 1)].classes.has('active'), true);
+    key(sub, 'End'); assert.equal(sp.children[sub.options.length - 1].classes.has('active'), true); key(sub, 'ArrowDown'); assert.equal(sp.children[sub.options.length - 1].classes.has('active'), true);
+    key(sub, 'Home'); assert.equal(sp.children[0].classes.has('active'), true);
+    const wantId = sub.options[1].value; key(sub, 'ArrowDown'); key(sub, 'Enter'); await sleep(30);
+    assert.equal(sub.value, wantId); assert.equal(sp.hidden, true); assert(st.focused);
+    // Enter, Space and ArrowDown open when closed
+    for (const k of ['Enter', ' ', 'ArrowDown']) { key(sub, k); assert.equal(sp.hidden, false, k + ' opens'); key(sub, 'Tab'); assert.equal(sp.hidden, true, 'Tab closes'); }
+    // Escape closes, returns focus to the trigger and does not bubble to the page handler
+    key(sub, 'Enter'); st.focused = false; const esc = key(sub, 'Escape'); assert.equal(sp.hidden, true); assert(st.focused); assert.equal(esc.stopped, true); assert.equal(sub.value, wantId, 'Escape does not change the selection');
+    // outside click and focus close, inside click does not; opening one closes another
+    st.onclick(); d.fire('click', d.ids.notes); assert.equal(sp.hidden, true);
+    st.onclick(); d.fire('focusin', d.ids.notes); assert.equal(sp.hidden, true);
+    st.onclick(); d.fire('click', sp.children[0]); assert.equal(sp.hidden, false); d.fire('click', st); assert.equal(sp.hidden, false);
+    yt.onclick(); assert.equal(sp.hidden, true); assert.equal(yp.hidden, false); yt.onclick(); assert.equal(yp.hidden, true);
+    // flips above only when there is no room below
+    d.ids.site.children[0].rect = { top: 700, bottom: 732, left: 0, right: 100 }; d.ids.site.children[0].onclick(); assert.equal(d.ids.site.children[1].classes.has('up'), true);
+    d.ids.site.children[0].onclick(); d.ids.site.children[0].rect = { top: 100, bottom: 132, left: 0, right: 100 }; d.ids.site.children[0].onclick(); assert.equal(d.ids.site.children[1].classes.has('up'), false); d.ids.site.children[0].onclick();
+    // disabled cannot open; setting disabled while open closes it
+    const par = d.ids.parameter, [pt, pp] = par.children;
+    par.disabled = true; assert.equal(pt.disabled, true); pt.onclick(); assert.equal(pp.hidden, true); key(par, 'Enter'); assert.equal(pp.hidden, true);
+    par.disabled = false; pt.onclick(); assert.equal(pp.hidden, false); par.disabled = true; assert.equal(pp.hidden, true);
+    par.disabled = false;
+    // empty list cannot open, repopulating keeps the label, the Parameter done marks show in option text
+    const empty = d.ids['status-filter']; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
+    assert.equal(d.ids.site.disabled, false);
+    ok('custom dropdown: opens under its trigger, click and keyboard select, Escape, outside click, flip, disabled');
+  }
   console.log('page tests passed', passed);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

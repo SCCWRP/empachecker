@@ -38,6 +38,15 @@
   .parameter-trigger { display:block; width:100%; height:38px; min-height:38px; padding:7px 32px 7px 8px; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--border); border-radius:8px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235f6368' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; color:var(--ink); font:1rem "Roboto",system-ui,sans-serif; font-weight:400; box-shadow:none; }
   .parameter-trigger:hover:not(:disabled) { background-color:#fff; box-shadow:none; }
   .parameter-trigger:focus-visible { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(26,115,232,.18); }
+  .dd { position:relative; min-width:0; }
+  .dd-trigger { height:32px; min-height:32px; padding:4px 28px 4px 8px; }
+  .dd-trigger:disabled { opacity:1; color:#9aa0a6; background-color:#f8f9fa; cursor:default; }
+  .dd-panel { position:absolute; z-index:35; left:0; min-width:100%; top:calc(100% + 2px); max-height:240px; overflow-y:auto; padding:4px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 12px rgba(60,64,67,.2); }
+  .dd-panel.up { top:auto; bottom:calc(100% + 2px); }
+  .dd-option { display:block; padding:6px 8px 6px 28px; border-radius:6px; color:var(--ink); font:1rem "Roboto",system-ui,sans-serif; line-height:1.3; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background-repeat:no-repeat; background-position:8px center; }
+  .dd-option.active { background-color:#f1f3f4; }
+  .dd-option[aria-selected="true"] { color:var(--blue); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.2l3.3 3.3L11 1.5' fill='none' stroke='%231a73e8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+  .controls:has(.dd-panel:not([hidden])) { overflow:visible; }
   .parameter-options { position:absolute; z-index:35; left:0; right:0; top:calc(100% + 4px); padding:6px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 12px rgba(60,64,67,.2); }
   .parameter-option { display:flex; flex-direction:row; align-items:center; gap:8px; padding:8px; cursor:pointer; color:var(--ink); }
   .parameter-option input { width:18px; height:18px; flex:none; padding:0; accent-color:var(--blue); }
@@ -47,7 +56,7 @@
   .threshold-panel { min-width:0; }
   .test-picker[hidden] { display:none; }
   .plot-empty { align-self:start; margin:8px 0 0; }
-  label { display:flex; flex-direction:column; gap:2px; color:var(--ink-light); font-size:.875rem; line-height:1.3; font-weight:500; }
+  label,.selector-label { display:flex; flex-direction:column; gap:2px; color:var(--ink-light); font-size:.875rem; line-height:1.3; font-weight:500; }
   select,input,textarea { width:100%; max-width:100%; min-width:0; border:1px solid var(--border); border-radius:8px; background:#fff; color:var(--ink); padding:4px 8px; font:1rem "Roboto",system-ui,sans-serif; }
   select,input { height:32px; }
   textarea { resize:none; flex:1; min-height:60px; line-height:1.4; }
@@ -134,7 +143,7 @@
     .data-fields,.threshold-fields,.editor { gap:6px; }
     .control-tabs { display:flex; }
     .controls[data-section="data"] .threshold-fields,.controls[data-section="thresholds"] .data-fields { display:none; }
-    label { gap:3px; line-height:1.2; }
+    label,.selector-label { gap:3px; line-height:1.2; }
     select,input { height:30px; padding:3px 6px; }
     .parameter-trigger { height:30px; min-height:30px; padding:4px 28px 4px 6px; }
     button { min-height:32px; padding:5px 8px; }
@@ -183,14 +192,14 @@
     <aside id="controls" class="card controls" data-section="data" aria-label="Submission controls">
       <div class="account"><span id="reviewer-email" class="account-email"></span><button id="sign-out" class="text-button" type="button">Sign out</button></div>
       <div class="row2">
-        <label class="selector-label" for="site">Estuary <select id="site" disabled></select></label>
-        <label class="selector-label" for="year">Year <select id="year" disabled></select></label>
+        <div class="selector-label"><span id="site-dd-label">Estuary</span><div id="site" class="dd"></div></div>
+        <div class="selector-label"><span id="year-dd-label">Year</span><div id="year" class="dd"></div></div>
       </div>
       <div class="row2">
-        <label class="selector-label" for="status-filter">Status <select id="status-filter" disabled></select></label>
-        <label class="selector-label" for="submission">Submission ID <select id="submission" disabled aria-busy="true"></select></label>
+        <div class="selector-label"><span id="status-filter-dd-label">Status</span><div id="status-filter" class="dd"></div></div>
+        <div class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd" aria-busy="true"></div></div>
       </div>
-      <label class="selector-label" for="parameter">Parameter <select id="parameter" disabled></select></label>
+      <div class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
       <div id="test-picker" class="test-picker" hidden>
         <div id="threshold-wrap" class="threshold-wrap" hidden>
@@ -645,7 +654,7 @@ function chooseUnitMode(yes) {
 }
 function buildParameterSelect() {
   const id=loadedSubmission, select=$('parameter'), done=new Set(id?readReview(id).reviewedParameters||[]:[]);
-  select.innerHTML='';
+  select.clear();
   for (const [key,name] of id?seriesNames(id):[]) select.add(new Option(name+(done.has(key)?' \u2713':''),key));
   if (id) select.value=reviewedKey();
   select.disabled=!id;
@@ -660,8 +669,81 @@ function saveReviewed(key,on) {
   message('review-message',reviewStatus(review),!!review._error);
   setReviewBusy(false);
 }
+const dropdowns=[];
+function makeDropdown(host) {
+  const trigger=document.createElement('button'), panel=document.createElement('div'), labelId=host.id+'-dd-label';
+  trigger.type='button'; trigger.id=host.id+'-button'; trigger.className='parameter-trigger dd-trigger';
+  trigger.setAttribute('aria-haspopup','listbox'); trigger.setAttribute('aria-expanded','false');
+  trigger.setAttribute('aria-controls',host.id+'-list'); trigger.setAttribute('aria-labelledby',labelId+' '+trigger.id);
+  panel.id=host.id+'-list'; panel.className='dd-panel'; panel.setAttribute('role','listbox'); panel.setAttribute('aria-labelledby',labelId); panel.hidden=true;
+  host.appendChild(trigger); host.appendChild(panel);
+  let options=[], selected=-1, active=-1, optionEls=[], disabled=false, isOpen=false;
+  const paint=()=>{
+    trigger.textContent=selected>=0?options[selected].text:'';
+    optionEls.forEach((el,i)=>{ el.setAttribute('aria-selected',String(i===selected)); el.classList.toggle('active',i===active); });
+    if (active>=0&&optionEls[active]) { trigger.setAttribute('aria-activedescendant',optionEls[active].id); if (optionEls[active].scrollIntoView) optionEls[active].scrollIntoView({block:'nearest'}); }
+    else trigger.removeAttribute('aria-activedescendant');
+  };
+  const build=()=>{
+    panel.innerHTML=''; optionEls=[];
+    options.forEach((o,i)=>{
+      const el=document.createElement('div'); el.id=host.id+'-opt-'+i; el.className='dd-option'; el.setAttribute('role','option'); el.textContent=o.text;
+      el.onclick=()=>choose(i); panel.appendChild(el); optionEls.push(el);
+    });
+    paint();
+  };
+  const close=(focus=false)=>{
+    isOpen=false; panel.hidden=true; panel.classList.toggle('up',false); trigger.setAttribute('aria-expanded','false'); active=-1; paint();
+    if (focus) trigger.focus();
+  };
+  const open=()=>{
+    if (disabled||!options.length) return;
+    for (const d of dropdowns) if (d!==api&&d.isOpen()) d.close();
+    isOpen=true; panel.hidden=false; trigger.setAttribute('aria-expanded','true'); active=selected>=0?selected:0; paint();
+    if (typeof window!=='undefined'&&trigger.getBoundingClientRect) {
+      const r=trigger.getBoundingClientRect(), h=panel.offsetHeight||0;
+      panel.classList.toggle('up',r.bottom+h+4>window.innerHeight&&r.top>window.innerHeight-r.bottom);
+    }
+  };
+  function choose(i) {
+    const changed=i!==selected; selected=i; close(true);
+    if (changed&&host.onchange) return host.onchange();
+  }
+  trigger.onclick=()=>{ if (isOpen) close(); else open(); };
+  trigger.onkeydown=e=>{
+    const k=e.key, n=options.length;
+    if (!isOpen) {
+      if (k==='Enter'||k===' '||k==='ArrowDown'||k==='ArrowUp') { e.preventDefault(); open(); }
+      return;
+    }
+    if (k==='ArrowDown') { e.preventDefault(); active=Math.min(n-1,active+1); paint(); }
+    else if (k==='ArrowUp') { e.preventDefault(); active=Math.max(0,active-1); paint(); }
+    else if (k==='Home') { e.preventDefault(); active=0; paint(); }
+    else if (k==='End') { e.preventDefault(); active=n-1; paint(); }
+    else if (k==='Enter'||k===' ') { e.preventDefault(); if (active>=0) choose(active); else close(true); }
+    else if (k==='Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
+    else if (k==='Tab') close();
+  };
+  trigger.onkeyup=e=>{ if (e.key===' ') e.preventDefault(); };
+  const api={isOpen:()=>isOpen,close,contains:node=>host.contains(node)};
+  dropdowns.push(api);
+  Object.defineProperties(host,{
+    options:{get:()=>options,configurable:true},
+    selectedIndex:{get:()=>selected,set:i=>{selected=i;paint();},configurable:true},
+    value:{get:()=>selected>=0&&options[selected]?options[selected].value:'',set:v=>{selected=options.findIndex(o=>o.value===v);paint();},configurable:true},
+    disabled:{get:()=>disabled,set:v=>{disabled=!!v;trigger.disabled=disabled;if(disabled&&isOpen)close();},configurable:true}
+  });
+  host.add=o=>{ options.push(o); if (selected<0) selected=0; build(); };
+  host.clear=()=>{ options=[]; selected=-1; if (isOpen) close(); build(); };
+  trigger.disabled=true;
+  return host;
+}
+for (const id of ['site','year','status-filter','submission','parameter']) makeDropdown($(id));
+for (const event of ['click','focusin']) document.addEventListener(event,e=>{
+  for (const d of dropdowns) if (d.isOpen()&&!d.contains(e.target)) d.close();
+});
 function populate(select,items,preferred) {
-  select.innerHTML='';
+  select.clear();
   for (const [value,label] of items) select.add(new Option(label,value));
   if (items.some(([value])=>value===preferred)) select.value=preferred;
 }
