@@ -36,6 +36,7 @@ function makeRoutes(state) {
     return { status: 404, json: { error: { message: 'no route' } } };
   };
 }
+const lineText = app => { const b = app.ids['review-message']; return b.textContent + b.children.map(c => c.textContent || c.text || '').join(''); };
 const puts = app => app.calls.filter(c => c.method === 'PUT');
 const posts = app => app.calls.filter(c => c.method === 'POST');
 // the first submission opens by itself, so only another id needs a choice
@@ -195,7 +196,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(app.ids.submission.options.map(o => o.text), ['1770678690', '1770672364', '1729879198']);
   assert.equal(app.get("$('submission').value"), '1770678690');
   assert(app.get('Object.keys(D.submissions)').includes('1770678690'));
-  assert.equal(app.ids['review-message'].textContent, '');
+  assert.equal(lineText(app), 'All parameters finalized. Finalize this submission.');
   assert.equal(app.ids.finalize.disabled, false);
   ok('submission list with status, payload loaded from API');
 
@@ -279,8 +280,8 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/id="finalize-parameter"[^>]*>Finalize this parameter<\/button>\s*<span id="finalize-wrap"[^>]*><button id="finalize"/.test(reviewHtml), 'Finalize this parameter sits right before Finalize this submission');
   assert.equal(fpBtn().hidden, false); assert.equal(fpBtn().textContent, 'Finalize this parameter');
   // the disabled submission button carries the hover and accessible text; no visible message line for it
-  assert.equal(app.ids['review-message'].textContent, '');
-  assert.equal(app.ids['review-message'].hidden, true);
+  assert.equal(lineText(app), 'Next parameter to review: ' + names[1], 'fresh submission shows the progress line on open');
+  assert.equal(app.ids['review-message'].hidden, false);
   assert.equal(wrap().title, hintOf(names));
   assert.equal(wrap().attrs['aria-describedby'], 'finalize-hint'); assert.equal(wrap().attrs.tabindex, '0');
   assert.equal(app.ids['finalize-hint'].textContent, hintOf(names));
@@ -322,7 +323,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(!optTexts().some(t => t.includes('\u2713')), 'no check mark suffix');
   assert.equal(app.ids.finalize.disabled, true);
   assert.equal(wrap().title, hintOf([names[0]]));
-  assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
+  assert.equal(lineText(app), 'Next parameter to review: ' + names[0]); assert(!lineText(app).includes('Draft saved'));
   // reopening the submission restores the saved state
   state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
   assert.deepEqual(optTexts(), names);
@@ -354,7 +355,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(body.reviewedParameters, FIRST_KEYS);
   const keys = app.get("Object.keys(D.submissions['1770678690'].series)");
   assert.deepEqual(Object.keys(body.thresholds).sort(), [...keys].sort());
-  assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
+  assert.equal(lineText(app), 'All parameters finalized. Finalize this submission.');
   assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('notes save is debounced, body carries thresholds, status message');
 
@@ -387,7 +388,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
 
   // edit after finalize returns to draft
   app.ids.notes.value = 'abc'; app.ids.notes.oninput(); await sleep(750);
-  assert.equal(app.ids['review-message'].textContent, 'Draft saved.');
+  assert.equal(lineText(app), 'All parameters finalized. Finalize this submission.');
   assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('editing returns to draft');
 
@@ -416,6 +417,58 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['review-message'].textContent, 'Not saved. Database error.');
   assert(app.ids['review-message'].classes.has('error'));
   ok('failed save shows an error');
+
+  // progress line: the next unfinalized parameter after the selected one, wrapping, clickable
+  {
+    const st = { review: { ...emptyReview, exists: true, reviewedParameters: [FIRST_KEYS[0]] } };
+    const a = await bootOpen(makeRoutes(st));
+    const nm = a.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
+    assert(nm.length >= 3);
+    const box = () => a.ids['review-message'], line = () => lineText(a);
+    const pk = key => { a.ids.parameter.value = key; a.ids.parameter.onchange(); };
+    const save = async text => { a.ids.notes.value = text; a.ids.notes.oninput(); await sleep(750); };
+    assert.equal(line(), 'Next parameter to review: ' + nm[1], 'on open');
+    await save('x');
+    assert.equal(puts(a).length, 1);
+    assert.equal(line(), 'Next parameter to review: ' + nm[1]);
+    assert(!line().includes('Draft saved'));
+    // after the selected one, wrapping around
+    pk(FIRST_KEYS[nm.length - 1]);
+    assert.equal(line(), 'Next parameter to review: ' + nm[1], 'wraps past the finalized first parameter');
+    pk(FIRST_KEYS[1]);
+    assert.equal(line(), 'Next parameter to review: ' + nm[2], 'next after the selected one');
+    // the name is a link-styled button that selects it
+    const link = box().children[0];
+    assert.equal(link.tagName, 'BUTTON'); assert(link.className.includes('text-button'));
+    link.onclick();
+    assert.equal(a.ids.parameter.value, FIRST_KEYS[2]); assert.equal(a.get('reviewedKey()'), FIRST_KEYS[2]);
+    assert.equal(a.ids.parameter.children[0].textContent, nm[2]);
+    assert.equal(line(), 'Next parameter to review: ' + nm[1], 'line follows the new selection');
+    // Finalize updates it at once, errors override it, the next good save restores it
+    a.ids['finalize-parameter'].onclick(); await sleep(20);
+    assert.equal(line(), 'Next parameter to review: ' + nm[1]);
+    st.putError = true; await save('y');
+    assert.equal(line(), 'Not saved. Database error.'); assert(box().classes.has('error'));
+    assert.equal(box().children.length, 0);
+    st.putError = false; await save('z');
+    assert.equal(line(), 'Next parameter to review: ' + nm[1]); assert(!box().classes.has('error'));
+    // every parameter finalized
+    for (const key of FIRST_KEYS) { pk(key); if (a.ids['finalize-parameter'].textContent !== 'Undo') { a.ids['finalize-parameter'].onclick(); await sleep(20); } }
+    assert.equal(line(), 'All parameters finalized. Finalize this submission.'); assert.equal(box().children.length, 0);
+    // Undo names the parameter again, even when it is the only one left
+    pk(FIRST_KEYS[1]); a.ids['finalize-parameter'].onclick(); await sleep(20);
+    assert.equal(line(), 'Next parameter to review: ' + nm[1]);
+    // submission change and reopen
+    a.ids['finalize-parameter'].onclick(); await sleep(20);
+    assert.equal(line(), 'All parameters finalized. Finalize this submission.');
+    assert(!/(–|—)/.test(line()));
+    // finalized submission keeps its message
+    a.ids.finalize.onclick(); await sleep(30);
+    assert(/^Finalized\. .* PT$/.test(line()), line());
+    pk(FIRST_KEYS[0]);
+    assert(/^Finalized\. .* PT$/.test(line()), 'still finalized after a parameter change');
+  }
+  ok('progress line names the next parameter, link selects it, errors override, all-finalized and finalized texts');
 
   // too large
   state = { getError: 413 }; app = await bootOpen(makeRoutes(state));
@@ -893,7 +946,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     ? { status: 200, json: { submission: multi, review: emptyReview } } : makeRoutes(mstate)(method, url, body);
   app = await bootOpen(mroutes);
   assert.equal(app.ids.finalize.disabled, true);
-  assert(app.ids['review-message'].textContent.includes('This submission has more than one sensor and cannot be finalized here yet.'));
+  assert(lineText(app).includes('This submission has more than one sensor and cannot be finalized here yet.'));
   assert.equal(app.ids['finalize-wrap'].title, 'Finalize each parameter first: ' + app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)").join(', ') + '.');
   app.ids.notes.value = 'draft'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(app.calls.filter(c => c.method === 'PUT').length, 1);   // drafts still save

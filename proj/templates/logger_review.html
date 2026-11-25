@@ -113,6 +113,7 @@
   .account-email { min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:.875rem; }
   .text-button { flex:none; width:auto; min-height:0; padding:2px 4px; border:0; border-radius:4px; background:none; box-shadow:none; color:var(--blue); font-size:.875rem; }
   .text-button:hover { background:none; text-decoration:underline; }
+  .next-link { display:inline; padding:0; font:inherit; font-weight:500; text-align:left; text-decoration:underline; cursor:pointer; overflow-wrap:anywhere; }
   .review-actions { display:flex; flex-direction:column; gap:8px; }
   .review-actions button { width:100%; }
   .finalize-wrap { position:relative; display:block; border-radius:20px; }
@@ -339,7 +340,7 @@ const PERIODS = {
 const periodIds = kind => ['start','end'].map(x=>PERIODS[kind].pre+'-'+x);
 const cleanPeriods = list => Array.isArray(list)?list.filter(p=>p&&validStamp(p.start)&&validStamp(p.end)).map(p=>({start:fullStamp(p.start),end:fullStamp(p.end)})):[];
 function message(id,text,error=false) {
-  const box=$(id); box.textContent=text; box.hidden=!text; box.classList.toggle('error',error);
+  const box=$(id); box.replaceChildren(); box.textContent=text; box.hidden=!text; box.classList.toggle('error',error);
 }
 function readReview(id) {
   return reviewCache[id] || (reviewCache[id] = emptyReview());
@@ -356,15 +357,38 @@ function unreviewed(id) {
   const done=new Set(readReview(id).reviewedParameters||[]);
   return seriesNames(id).filter(([key])=>!done.has(key)).map(([,name])=>name);
 }
+// The next parameter after the selected one, in dropdown order and wrapping around, that is not finalized yet. The selected one itself comes last.
+function nextParameter(id) {
+  const list=seriesNames(id), n=list.length, done=new Set(readReview(id).reviewedParameters||[]);
+  const at=list.findIndex(([key])=>key===reviewedKey());
+  for (let i=1;i<=n;i++) { const item=list[(at+i+n)%n]; if (!done.has(item[0])) return item; }
+  return null;
+}
+function selectParameter(key) {
+  const id=loadedSubmission; if (!id) return;
+  $('parameter').value=key; reviewChoice[id]=key; syncReview();
+}
+// Shows the Review panel message. A draft shows what is left to review, with the next parameter as a link; errors and other messages take priority.
+function showReview(review) {
+  const text=reviewStatusText(review), id=loadedSubmission;
+  if (text!==null||!id) { message('review-message',reviewStatus(review),!!review._error); return; }
+  const multi=isMultiSensor(id), next=nextParameter(id);
+  if (!next) { message('review-message',multi?MULTI_MESSAGE:'All parameters finalized. Finalize this submission.'); return; }
+  message('review-message','Next parameter to review: ');
+  const box=$('review-message'), link=document.createElement('button');
+  link.type='button'; link.className='text-button next-link'; link.textContent=next[1];
+  link.onclick=()=>selectParameter(next[0]);
+  box.appendChild(link);
+  if (multi) { const note=document.createElement('span'); note.textContent=' '+MULTI_MESSAGE; box.appendChild(note); }
+}
 function reviewStatus(review) {
-  const text=reviewStatusText(review);
+  const text=reviewStatusText(review)||'';
   return loadedSubmission&&isMultiSensor(loadedSubmission)?(text?text+' ':'')+MULTI_MESSAGE:text;
 }
 function reviewStatusText(review) {
   if (review._error) return 'Not saved. ' + review._error;
   if (review._inflight>0) return 'Saving.';
-  if (!review.exists && !review.updatedAt) return '';
-  if (review.status==='draft') return 'Draft saved.';
+  if (review.status==='draft') return null;
   const date=new Date(review.decidedAt||Date.now()).toLocaleString('en-US',{timeZone:'America/Los_Angeles'});
   if (review.status==='rejected') return 'Rejected. ' + date + ' PT';
   return (review.status==='needs_another_qa'?'Finalized. Needs another QA. ':'Finalized. ') + date + ' PT';
@@ -413,7 +437,7 @@ const saveQueue = {}, saveTimers = {};
 function sendDraft(id) {
   const review=readReview(id);
   review._inflight=(review._inflight||0)+1; delete review._error;
-  if (loadedSubmission===id) message('review-message',reviewStatus(review));
+  if (loadedSubmission===id) showReview(review);
   const run=()=>{
     const body={notes:review.notes,removeFails:review.removeFails,removedPeriods:review.removedPeriods,keptPeriods:review.keptPeriods,reviewedParameters:review.reviewedParameters||[],thresholds:collectThresholds(id)};
     return api('PUT','/submissions/'+id+'/review',body).then(data=>{
@@ -425,7 +449,7 @@ function sendDraft(id) {
   };
   const next=(saveQueue[id]||Promise.resolve()).then(run).then(ok=>{
     review._inflight--;
-    if (loadedSubmission===id) message('review-message',reviewStatus(review),!!review._error);
+    if (loadedSubmission===id) showReview(review);
     return ok;
   });
   saveQueue[id]=next;
@@ -568,7 +592,7 @@ async function finalize(status) {
     if (review._error) { message('review-message',reviewStatus(review),true); return; }
     const data=await api('POST','/submissions/'+id+'/decision',{decision:status});
     Object.assign(review,fromServer(data.review)); delete review._error;
-    if (loadedSubmission===id) message('review-message',reviewStatus(review));
+    if (loadedSubmission===id) showReview(review);
   } catch (err) {
     if (loadedSubmission===id) message('review-message',err.message,true);
   } finally { setReviewBusy(false); }
@@ -660,7 +684,7 @@ function saveReviewed(key,on) {
   review.reviewedParameters=[...set];
   buildParameterSelect(); renderReviewed();
   const saved=scheduleSave(loadedSubmission,0);
-  message('review-message',reviewStatus(review),!!review._error);
+  showReview(review);
   setReviewBusy(false);
   return saved;
 }
@@ -789,6 +813,7 @@ function renderTabs() {
 // The parameter under review changed: its tests, table and unit follow, other overlays stay.
 function syncReview() {
   resetTests(); renderReviewed(); renderTestToggles(); renderUnit(); buildParameterOptions(); renderTabs(); draw();
+  if (loadedSubmission) showReview(readReview(loadedSubmission));
 }
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 function dayParts(iso) {
@@ -822,7 +847,7 @@ function showSubmission() {
   const id=$('submission').value;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
-  message('review-message',reviewStatus(review),!!review._error);
+  showReview(review);
   setReviewBusy(false);
   renderHeader(); renderRemoval(); buildParameterSelect(); syncReview();
 }
