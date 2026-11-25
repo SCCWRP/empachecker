@@ -173,6 +173,7 @@
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to pick another unit for the parameter under review. Its default thresholds are converted to that unit. Answer No to go back to the recorded unit.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
+      <li>To remove points, enter the Start cutting and End cutting times in the Review Panel, in the logger time shown on the plot, then click Remove this period. Removed periods are listed below, and Restore brings a period back. Mark a period as good still works by dragging across the plot.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
     </ul>
@@ -233,8 +234,13 @@
       <label class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
       <div class="period-block">
         <span id="periods-label" class="group-label">Periods</span>
+        <div class="row2">
+          <label class="selector-label" for="remove-start">Start cutting <input id="remove-start" type="datetime-local" step="60"></label>
+          <label class="selector-label" for="remove-end">End cutting <input id="remove-end" type="datetime-local" step="60"></label>
+        </div>
+        <button id="remove-add" type="button">Remove this period</button>
+        <p id="remove-message" class="message error" role="alert" hidden></p>
         <div class="period-picks" role="group" aria-labelledby="periods-label">
-          <button id="remove-period" type="button" aria-pressed="false">Remove a period</button>
           <button id="keep-period" type="button" aria-pressed="false">Mark a period as good</button>
         </div>
         <div id="period-fields" class="period-fields" hidden>
@@ -320,7 +326,7 @@ const NOTES_DELAY = 600;
 const fullStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v||'') ? v+':00' : (v||'');
 const validStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(fullStamp(v));
 const PERIODS = {
-  remove:{on:'remove-period',pick:'Remove a period',confirm:'Remove points',verb:'Cutting',block:'removed-block',list:'period-list',prop:'removedPeriods',popup:'Drag across the plot to choose the period to remove'},
+  remove:{block:'removed-block',list:'period-list',prop:'removedPeriods'},
   keep:{on:'keep-period',pick:'Mark a period as good',confirm:'Mark as good',verb:'Marking',block:'kept-block',list:'keep-list',prop:'keptPeriods',popup:'Drag across the plot to choose the period to mark as good'}
 };
 const periodUi = {};
@@ -513,9 +519,11 @@ function renderPreview() {
 }
 function renderPeriods(kind) {
   const cfg=PERIODS[kind],id=$('submission').value,review=readReview(id),ps=periodState(kind);
-  $(cfg.on).textContent=ps.on?'Cancel':cfg.pick;
-  $(cfg.on).setAttribute('aria-pressed',String(ps.on));
-  $(cfg.on).hidden=!ps.on&&!!activeKind();
+  if (cfg.on) {
+    $(cfg.on).textContent=ps.on?'Cancel':cfg.pick;
+    $(cfg.on).setAttribute('aria-pressed',String(ps.on));
+    $(cfg.on).hidden=!ps.on&&!!activeKind();
+  }
   const entries=review[cfg.prop];
   $(cfg.block).hidden=!entries.length;
   const list=$(cfg.list); list.replaceChildren();
@@ -702,7 +710,7 @@ function titleNodes(sub) {
 function renderHeader() { $('plot-title').replaceChildren(...titleNodes(currentSubmission())); }
 function showSubmission() {
   for (const ui of Object.values(periodUi)) for (const state of Object.values(ui)) {state.on=false;state.start='';state.end='';}
-  message('app-message',''); message('review-message','');closeParameterOptions();
+  message('app-message',''); message('review-message',''); message('remove-message',''); $('remove-start').value=''; $('remove-end').value='';closeParameterOptions();
   const id=$('submission').value;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
@@ -990,6 +998,7 @@ setReviewBusy(true);
 $('remove-fails').onchange=()=>{const on=$('remove-fails').checked;saveRemoval(r=>{r.removeFails=on;});draw();};
 for (const kind of Object.keys(PERIODS)) {
   const cfg=PERIODS[kind];
+  if (!cfg.on) continue;
   $(cfg.on).onclick=()=>{
     const on=!periodState(kind).on;
     periodState(kind).on=on; clearSelection(kind);
@@ -1004,6 +1013,20 @@ $('period-confirm').onclick=()=>{
   const cfg=PERIODS[kind],ps=periodState(kind),period={start:fullStamp(ps.start),end:fullStamp(ps.end)};
   saveRemoval(r=>{r[cfg.prop].push(period);});
   clearSelection(kind); ps.on=false;
+  renderRemoval();draw();
+};
+$('remove-add').onclick=()=>{
+  if (!loadedSubmission) return;
+  const raw=[$('remove-start').value,$('remove-end').value],a=fullStamp(raw[0]),b=fullStamp(raw[1]),stamps=allStamps();
+  let problem='';
+  if (!raw[0]||!raw[1]) problem='Enter both a start and an end time.';
+  else if (!validStamp(a)||!validStamp(b)) problem='Enter the start and end as valid date and time values.';
+  else if (a>b) problem='The start cannot be after the end.';
+  else if (!stamps.length||b<stamps[0]||a>stamps[stamps.length-1]) problem='The period is outside the time range of this submission.';
+  message('remove-message',problem,!!problem);
+  if (problem) return;
+  saveRemoval(r=>{r.removedPeriods.push({start:a,end:b});});
+  $('remove-start').value=''; $('remove-end').value='';
   renderRemoval();draw();
 };
 $('finalize').onclick=()=>finalize('finalized');
