@@ -82,6 +82,31 @@ class FakeStore:
     def fetch_sites(self, siteids):
         return {s: self.sites[s] for s in siteids if s in self.sites}
 
+    def related_removals(self, sid):
+        """Same rules as SQL_RELATED_REMOVALS, in memory."""
+        rows = self.raw.get(sid, [])
+        if not rows:
+            return []
+        counts = {}
+        for r in rows:
+            if r.get("siteid"):
+                counts[r["siteid"]] = counts.get(r["siteid"], 0) + 1
+        if not counts:
+            return []
+        site = min(counts, key=lambda k: (-counts[k], k))
+        stamps = [str(r["samplecollectiontimestamp"]).replace(" ", "T") for r in rows]
+        lo, hi = min(stamps), max(stamps)
+        out = []
+        for other, rv in self.reviews.items():
+            first = next((r for r in self.raw.get(other, []) if r.get("siteid") == site), None)
+            if other == sid or first is None:
+                continue
+            for p in rv["removedPeriods"]:
+                if p["start"] <= hi and p["end"] >= lo:
+                    out.append({"submissionId": other, "sensorType": first.get("sensortype"), "station": first.get("stationno"),
+                                "start": p["start"], "end": p["end"], "status": rv["status"], "reviewer": rv.get("reviewerEmail")})
+        return sorted(out, key=lambda i: (i["start"], i["end"], i["submissionId"]))
+
     def get_review(self, sid):
         self._need_tables()
         r = self.reviews.get(sid)

@@ -14,6 +14,11 @@ function makeRoutes(state) {
     if (method === 'GET' && url.startsWith('/logger-review/api/submissions?')) {
       return { status: 200, json: { total: (state.items || IDS).length, items: (state.items || IDS.map(id => ({ submissionId: id, siteId: 'S1', estuaryName: 'Bolsa Chica', sensorType: 'troll', years: [2024] }))).map(it => ({ ...it, status: state.statuses?.[it.submissionId] || 'not_reviewed', statusLabel: state.labels?.[it.submissionId] || 'Not reviewed' })) } };
     }
+    const rel = url.match(/^\/logger-review\/api\/submissions\/(\d+)\/related-removals$/);
+    if (method === 'GET' && rel) {
+      if (state.relatedError) return { status: state.relatedError, json: { error: { message: 'Related removals failed.' } } };
+      return { status: 200, json: { items: (state.related || {})[rel[1]] || [] } };
+    }
     const m = url.match(/^\/logger-review\/api\/submissions\/(\d+)(\/review|\/decision)?$/);
     if (method === 'GET' && m) {
       if (state.getError) return { status: state.getError, json: { error: { code: 'x', message: 'Submission is too large.' } } };
@@ -101,7 +106,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const routes = makeRoutes(st);
     const gated = (method, url, body) => /submissions\/\d+$/.test(url) && hold.gate ? hold.gate.then(() => routes(method, url, body)) : routes(method, url, body);
     const a = await bootOpen(gated);
-    const dyn = () => { const out = []; for (const id of ['test-toggles','threshold-panel','parameter-options','period-list','keep-list']) a.get("collectControls($('" + id + "'),[])").forEach(c => out.push(c)); return out; };
+    const dyn = () => { const out = []; for (const id of ['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list']) a.get("collectControls($('" + id + "'),[])").forEach(c => out.push(c)); return out; };
     assert(dyn().length > 6, 'dynamic controls exist (tests, thresholds, plot parameters)');
     assert.equal(a.ids['plot-loading'].hidden, true);
     // a control that was already disabled stays disabled afterwards, and the others are enabled again
@@ -1021,6 +1026,81 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const empty = d.ids.submission; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
     assert.equal(d.ids.site.disabled, false);
     ok('custom dropdown: opens under its trigger, click and keyboard select, Escape, outside click, flip, disabled');
+  }
+  // Removed from other submissions: region, Remove here too, inline confirm, clipped save, preview, loading.
+  {
+    const P = payload('1770678690'), stamps = [...new Set(Object.values(P.series).flatMap(x => x.timestamps))].sort();
+    const first = stamps[0], last = stamps[stamps.length - 1];
+    const mid = stamps[Math.floor(stamps.length / 2)], mid2 = stamps[Math.floor(stamps.length / 2) + 4];
+    const item = (o = {}) => ({ submissionId: 1770999999, sensorType: 'troll', station: '5', start: mid, end: mid2, status: 'draft', reviewer: 'janw@sccwrp.org', ...o });
+    const rows = a => a.ids['related-list'].children;
+    const btn = (li, text) => li.children.flatMap(function walk(c) { return [c, ...c.children.flatMap(walk)]; }).find(c => c.tagName === 'BUTTON' && c.textContent === text);
+    const all = n => [n, ...n.children.flatMap(all)];
+    const texts = li => all(li).map(c => c.textContent).join('|');
+    const mk = (state, id = '1770678690') => bootOpen(makeRoutes(state), id);
+    // hidden when none
+    let a = await mk({});
+    assert.equal(a.ids['related-block'].hidden, true); assert.equal(rows(a).length, 0);
+    // a server error shows in the message line and no region; a 404 is silent
+    a = await mk({ relatedError: 500 });
+    assert.equal(a.ids['related-block'].hidden, true); assert.equal(a.ids['app-message'].textContent, 'Related removals failed.');
+    a = await mk({ relatedError: 404 });
+    assert.equal(a.ids['related-block'].hidden, true); assert.equal(a.ids['app-message'].textContent, '');
+    // hidden when every period is covered by an identical or containing removal here
+    const covered = { ...reviewedReview, removedPeriods: [{ start: mid, end: mid2 }] };
+    a = await mk({ review: covered, related: { '1770678690': [item(), item({ start: mid, end: mid2 })] } });
+    assert.equal(a.ids['related-block'].hidden, true);
+    a = await mk({ review: { ...reviewedReview, removedPeriods: [{ start: first, end: last }] }, related: { '1770678690': [item()] } });
+    assert.equal(a.ids['related-block'].hidden, true);
+    // rows render with id, sensor, station, period and the pill button; the title is the region heading
+    const st = { related: { '1770678690': [item(), item({ submissionId: 1770888888, sensorType: 'ctd', station: '2', start: first, end: mid })] } };
+    a = await mk(st);
+    assert.equal(a.ids['related-block'].hidden, false);
+    assert(html.includes('id="related-heading" class="group-label">Removed from other submissions</span>'));
+    assert.equal(rows(a).length, 2);
+    assert(/Submission 1770999999, troll, station 5/.test(texts(rows(a)[0])), texts(rows(a)[0]));
+    assert(texts(rows(a)[0]).includes(a.get('stampText')(mid) + ' to ' + a.get('stampText')(mid2)));
+    assert(btn(rows(a)[0], 'Remove here too') && btn(rows(a)[1], 'Remove here too'));
+    assert.equal(a.get('periodPreview()').length, 0, 'no preview before asking');
+    // Remove here too opens the inline confirmation, with the preview; no confirm() is used
+    btn(rows(a)[0], 'Remove here too').onclick();
+    assert(texts(rows(a)[0]).includes('Remove ' + a.get('stampText')(mid) + ' to ' + a.get('stampText')(mid2) + ' here?'));
+    assert(btn(rows(a)[0], 'Confirm') && btn(rows(a)[0], 'Cancel') && !btn(rows(a)[0], 'Remove here too'));
+    assert(btn(rows(a)[1], 'Remove here too'), 'other rows unchanged');
+    const prev = a.get('periodPreview()');
+    assert.equal(prev.filter(x => x.type === 'line').length, 2); assert(prev.filter(x => x.type === 'line').every(x => x.line.color === '#d93025' && x.line.dash === 'dash'));
+    assert.deepEqual(prev.filter(x => x.type === 'rect').map(x => [x.x0, x.x1]), [[mid, mid2]]);
+    assert.equal(puts(a).length, 0);
+    // Cancel closes it without saving and removes the preview
+    btn(rows(a)[0], 'Cancel').onclick();
+    assert(btn(rows(a)[0], 'Remove here too')); assert.equal(a.get('periodPreview()').length, 0); assert.equal(puts(a).length, 0);
+    // Confirm saves the period and hides the row
+    btn(rows(a)[0], 'Remove here too').onclick(); btn(rows(a)[0], 'Confirm').onclick(); await sleep(30);
+    assert.equal(puts(a).length, 1); assert.deepEqual(puts(a)[0].body.removedPeriods, [{ start: mid, end: mid2 }]);
+    assert.equal(rows(a).length, 1); assert.equal(a.get('periodPreview()').length, 0);
+    assert(a.get('readReview($("submission").value)').removedPeriods.length === 1);
+    // a period reaching beyond the readings is clipped to the first and last reading
+    const wide = { related: { '1770678690': [item({ start: '2000-01-01T00:00:00', end: '2099-01-01T00:00:00' })] } };
+    a = await mk(wide);
+    btn(rows(a)[0], 'Remove here too').onclick();
+    assert(texts(rows(a)[0]).includes('Remove ' + a.get('stampText')(first) + ' to ' + a.get('stampText')(last) + ' here?'));
+    btn(rows(a)[0], 'Confirm').onclick(); await sleep(30);
+    assert.deepEqual(puts(a)[0].body.removedPeriods, [{ start: first, end: last }]);
+    assert.equal(a.ids['related-block'].hidden, true);
+    // Restore brings the row back
+    a.ids['period-list'].children[0].children.find(c => c.tagName === 'BUTTON').onclick(); await sleep(30);
+    assert.equal(a.ids['related-block'].hidden, false);
+    // controls are disabled while loading, then restored
+    let release; const hold = {}; const inner = makeRoutes(st);
+    a = await bootOpen((m, u, b) => /submissions\/\d+$/.test(u) && hold.gate ? hold.gate.then(() => inner(m, u, b)) : inner(m, u, b));
+    btn(rows(a)[0], 'Remove here too').onclick();
+    hold.gate = new Promise(r => { release = r; });
+    a.ids.submission.value = '1770672364'; const pend = a.ids.submission.onchange(); await sleep(10);
+    assert.equal(a.ids['plot-loading'].hidden, false);
+    assert(a.get("collectControls($('related-list'),[])").every(c => c.disabled), 'related buttons disabled while loading');
+    release(); await pend; await sleep(10);
+    assert.equal(a.ids['plot-loading'].hidden, true);
+    ok('removed from other submissions: region, confirm, cancel, clipped save, preview, loading');
   }
   console.log('page tests passed', passed);
   process.exit(0);

@@ -109,6 +109,10 @@
   .period-list li { display:flex; align-items:center; justify-content:space-between; gap:8px; color:var(--ink); font-size:.875rem; line-height:1.3; }
   .period-list li span { min-width:0; overflow-wrap:anywhere; }
   .period-list li button { flex:none; }
+  .period-list li.related-item { flex-direction:column; align-items:stretch; padding-bottom:6px; border-bottom:1px solid var(--border); }
+  .period-list li.related-item:last-child { padding-bottom:0; border-bottom:0; }
+  .related-row { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+  .related-who { display:block; font-weight:500; }
   .account { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
   .account-email { min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:.875rem; }
   .text-button { flex:none; width:auto; min-height:0; padding:2px 4px; border:0; border-radius:4px; background:none; box-shadow:none; color:var(--blue); font-size:.875rem; }
@@ -184,6 +188,7 @@
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). Dragging on the plot only zooms.</li>
+      <li>Removed from other submissions lists periods already removed in other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
     </ul>
@@ -265,6 +270,10 @@
           </div>
           <p id="keep-message" class="message error" role="alert" hidden></p>
         </div>
+      </div>
+      <div id="related-block" class="period-list-block" hidden>
+        <span id="related-heading" class="group-label">Removed from other submissions</span>
+        <ul id="related-list" class="period-list" aria-labelledby="related-heading"></ul>
       </div>
       <div id="removed-block" class="period-list-block" hidden>
         <span id="removed-heading" class="group-label">Removed</span>
@@ -517,6 +526,12 @@ function periodPreview() {
     if (pts[0]&&pts[1]) out.push({type:'rect',xref:'x',yref:'paper',x0:pts[0],x1:pts[1],y0:0,y1:1,fillcolor:cfg.fill,line:{width:0},layer:'below'});
     for (const at of pts) if (at) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:cfg.line,width:2,dash:'dash'}});
   }
+  const ask=relatedAsk&&relatedAsk.id===$('submission').value?relatedPeriod(relatedAsk.item):null;
+  if (ask) {
+    const cfg=PERIODS.remove;
+    out.push({type:'rect',xref:'x',yref:'paper',x0:ask.start,x1:ask.end,y0:0,y1:1,fillcolor:cfg.fill,line:{width:0},layer:'below'});
+    for (const at of [ask.start,ask.end]) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:cfg.line,width:2,dash:'dash'}});
+  }
   return out;
 }
 function hidePeriodForm(kind,redraw=true) {
@@ -577,9 +592,50 @@ function renderPeriods(kind) {
     item.appendChild(text); item.appendChild(restore); list.appendChild(item);
   }
 }
+// Removals saved in other submissions at the same estuary (fetched with the submission), and the row being confirmed.
+const relatedCache = {};
+let relatedAsk = null;
+// The other submission's period clipped to this submission's first and last reading, or null when it does not overlap.
+function relatedPeriod(item) {
+  const stamps=allStamps().filter(validStamp); if (!stamps.length) return null;
+  const start=item.start>stamps[0]?item.start:stamps[0], end=item.end<stamps[stamps.length-1]?item.end:stamps[stamps.length-1];
+  return start<=end?{start,end}:null;
+}
+// A period is covered when an identical or containing removal already exists here.
+const relatedCovered = (item,review) => { const c=relatedPeriod(item); return !c||review.removedPeriods.some(p=>p.start<=c.start&&p.end>=c.end); };
+function renderRelated() {
+  const id=$('submission').value, review=readReview(id), list=$('related-list');
+  const items=(relatedCache[id]||[]).filter(it=>!relatedCovered(it,review));
+  if (relatedAsk&&(relatedAsk.id!==id||!items.includes(relatedAsk.item))) relatedAsk=null;
+  $('related-block').hidden=!items.length; list.replaceChildren();
+  for (const item of items) {
+    const li=document.createElement('li'), row=document.createElement('div'), text=document.createElement('span'), who=document.createElement('span'), when=document.createElement('span');
+    li.className='related-item'; row.className='related-row'; who.className='related-who';
+    who.textContent='Submission '+item.submissionId+', '+[item.sensorType,item.station?'station '+item.station:''].filter(Boolean).join(', ');
+    when.textContent=stampText(item.start)+' to '+stampText(item.end);
+    text.appendChild(who); text.appendChild(when); row.appendChild(text);
+    const asking=relatedAsk&&relatedAsk.item===item;
+    if (!asking) {
+      const ask=document.createElement('button'); ask.type='button'; ask.textContent='Remove here too';
+      ask.setAttribute('aria-label','Remove here too: submission '+item.submissionId+', '+when.textContent);
+      ask.onclick=()=>{ if (loading) return; relatedAsk={id,item}; renderRelated(); draw(); };
+      row.appendChild(ask); li.appendChild(row);
+    } else {
+      li.appendChild(row);
+      const c=relatedPeriod(item), q=document.createElement('span'), buttons=document.createElement('div'), yes=document.createElement('button'), no=document.createElement('button');
+      q.textContent='Remove '+stampText(c.start)+' to '+stampText(c.end)+' here?';
+      buttons.className='period-buttons';
+      yes.type='button'; yes.textContent='Confirm'; no.type='button'; no.textContent='Cancel';
+      yes.onclick=()=>{ if (loading||loadedSubmission!==id) return; relatedAsk=null; saveRemoval(r=>{r.removedPeriods.push({start:c.start,end:c.end});}); renderRemoval(); draw(); };
+      no.onclick=()=>{ relatedAsk=null; renderRelated(); draw(); };
+      buttons.appendChild(yes); buttons.appendChild(no); li.appendChild(q); li.appendChild(buttons);
+    }
+    list.appendChild(li);
+  }
+}
 function renderRemoval() {
   $('remove-fails').checked=!!readReview($('submission').value).removeFails;
-  renderPeriods('remove'); renderPeriods('keep');
+  renderPeriods('remove'); renderPeriods('keep'); renderRelated();
 }
 async function finalize(status) {
   const id=loadedSubmission;
@@ -845,6 +901,7 @@ function showSubmission() {
   message('app-message',''); message('review-message','');closeParameterOptions();
   setPeriodRange(); for (const kind of Object.keys(PERIODS)) hidePeriodForm(kind);
   const id=$('submission').value;
+  relatedAsk=null;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
   showReview(review);
@@ -858,9 +915,14 @@ async function selectSubmission() {
   if (D.submissions[id]) setLoading(false);
   else {
     setLoading(true,'Loading submission '+id);
+    let relatedError='';
     try {
-      const data=await api('GET','/submissions/'+id);
+      // The related removals load in parallel; only a server error is shown, anything else just leaves the region out.
+      const related=api('GET','/submissions/'+id+'/related-removals').then(d=>Array.isArray(d&&d.items)?d.items.filter(i=>i&&validStamp(i.start)&&validStamp(i.end)).map(i=>({...i,start:fullStamp(i.start),end:fullStamp(i.end)})):[],
+        err=>{ if (err.status>=500) relatedError=err.message; return []; });
+      const data=await api('GET','/submissions/'+id), items=await related;
       if (token!==loadToken) return;
+      relatedCache[id]=items;
       D.submissions[id]=data.submission;
       reviewCache[id]=fromServer(data.review);
       restoreThresholds(id,reviewCache[id].thresholds);
@@ -872,6 +934,9 @@ async function selectSubmission() {
       return;
     }
     setLoading(false);
+    showSubmission();
+    if (relatedError) message('app-message',relatedError,true);
+    return;
   }
   showSubmission();
 }
@@ -880,7 +945,7 @@ async function selectSubmission() {
 let loading=false;
 const loadingPrev=new Map();
 const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
-const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list'];
+const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
     if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(child.tagName)) out.push(child); else collectControls(child,out);

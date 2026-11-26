@@ -64,6 +64,10 @@ endpoints treat any other id as not found. Set `LOGGER_REVIEW_SUBMISSION_IDS` to
 `proj/config/config.json` (or `REVIEW_SUBMISSION_IDS = None`) to open every eligible submission
 again.
 
+Removal periods saved in any other submission's review at the same estuary (same main `siteid`) that overlap the open
+submission's readings are offered in the Review Panel as "Removed from other submissions" (`GET /logger-review/api/submissions/<id>/related-removals`);
+the reviewer confirms each one with "Remove here too" and it is added to this submission clipped to its readings.
+
 The left panel picks a submission with Site, Year and Submission ID dropdowns (plus a Status filter that
 narrows the Submission ID list). `GET /logger-review/api/submissions` adds `siteId`, `estuaryName`,
 `sensorType` and `years` to each item, computed by `Store.submission_sites` from the raw rows of the page of

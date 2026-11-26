@@ -90,6 +90,30 @@ SQL_SAVE_UNIT = (f"UPDATE {UNIT} SET correct_unit = :correct_unit, reviewer_emai
 UNIT_WRITE_SQL = (SQL_UPSERT_UNIT_FLAG, SQL_UNFLAG_UNIT, SQL_SAVE_UNIT)
 
 
+# Removal periods saved in other submissions' reviews at the same estuary (main siteid of this submission)
+# that overlap this submission's reading range. Periods are filtered first, then the raw table is probed
+# once per candidate submission through the submissionid index. Any review status, open or not.
+SQL_RELATED_REMOVALS = f"""
+WITH r AS (SELECT siteid, samplecollectiontimestamp AS ts FROM {RAW} WHERE submissionid = :sid),
+span AS (SELECT min(ts) AS lo, max(ts) AS hi FROM r),
+site AS (SELECT siteid FROM r WHERE siteid IS NOT NULL GROUP BY siteid ORDER BY count(*) DESC, siteid LIMIT 1),
+hits AS (
+  SELECT p.submissionid, p.period_start, p.period_end FROM {PERIOD} p, span
+  WHERE p.period_type = 'remove' AND p.submissionid <> :sid
+    AND p.period_start <= span.hi AND p.period_end >= span.lo),
+cand AS (SELECT DISTINCT submissionid FROM hits),
+sensor AS (
+  SELECT cand.submissionid, o.sensortype, o.stationno
+  FROM cand, site
+  CROSS JOIN LATERAL (SELECT x.sensortype, x.stationno FROM {RAW} x
+                      WHERE x.submissionid = cand.submissionid AND x.siteid = site.siteid LIMIT 1) o)
+SELECT hits.submissionid, sensor.sensortype, sensor.stationno, hits.period_start, hits.period_end,
+       rv.status, rv.reviewer_email
+FROM hits JOIN sensor ON sensor.submissionid = hits.submissionid
+          JOIN {REVIEW} rv ON rv.submissionid = hits.submissionid
+ORDER BY hits.period_start, hits.period_end, hits.submissionid"""
+
+
 def final_insert_sql(columns):
     for c in columns:
         if not COLUMN.match(c):
@@ -294,6 +318,16 @@ class Store:
                 sites.setdefault(r["siteid"], {"estuary_name": r["estuaryname"], "region": r["region"],
                                                "estuary_type": r["estuarytype"], "estuary_class": r["estuaryclass"]})
         return sites
+
+    def related_removals(self, sid):
+        """Removal periods saved in other submissions' reviews at the same estuary that overlap this
+        submission's readings, as dicts {submissionId, sensorType, station, start, end, status, reviewer}."""
+        fmt = lambda v: v.strftime("%Y-%m-%dT%H:%M:%S")
+        with _guard(), self.engine.connect() as c:
+            rows = c.execute(text(SQL_RELATED_REMOVALS), {"sid": sid}).mappings().all()
+        return [{"submissionId": int(r["submissionid"]), "sensorType": r["sensortype"], "station": r["stationno"],
+                 "start": fmt(r["period_start"]), "end": fmt(r["period_end"]), "status": r["status"],
+                 "reviewer": r["reviewer_email"]} for r in rows]
 
     def get_review(self, sid):
         """The saved review as a dict, or None when none exists. reviewedParameters is None when the

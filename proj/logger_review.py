@@ -368,6 +368,15 @@ def get_submission(sid):
     return jsonify({"submission": data, "review": review_json(store().get_review(sid))})
 
 
+@logger_review.get("/logger-review/api/submissions/<sid>/related-removals")
+def get_related_removals(sid):
+    """Removal periods saved in other submissions at the same estuary that overlap this submission's readings."""
+    reviewer_or_401()
+    sid = validation.submission_id(sid)
+    require_submission(sid)
+    return jsonify({"items": store().related_removals(sid)})
+
+
 @logger_review.put("/logger-review/api/submissions/<sid>/review")
 def put_review(sid):
     user = reviewer_or_401()
