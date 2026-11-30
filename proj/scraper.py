@@ -61,7 +61,16 @@ def lookuplists():
                         
                         # turn dataframe into dictionary object
                         scraper_json = scraper_results.to_dict('records')
-                        # give jinga the listname, primary key (to highlight row), and fields/rows
+
+                        # return the json directly
+                        if "to_json" in request.args:
+                            return {
+                                "layer": layer,
+                                "primary_key": primary_key[0],
+                                "data": scraper_json,
+                            }
+
+                        # otherwise, give jinja the listname, primary key (to highlight row), and fields/rows
                         return render_template('scraper.html', list=layer, primary=primary_key[0], scraper=scraper_json)
                     # if sql error just return empty 
                     except Exception as err:
@@ -74,7 +83,6 @@ def lookuplists():
                 return "empty"
 
     return "Nothing found"
-
 
 # When an exception happens when the browser is sending requests to the scraper blueprint, this routine runs
 @scraper.errorhandler(Exception)
