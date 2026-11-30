@@ -76,7 +76,7 @@ def fresh_state():
 
 
 def upserts(engine):
-    return [(s, p) for s, p in engine.log if "INSERT INTO sde.tbl_wq_logger_review (" in s]
+    return [(s, p) for s, p in engine.log if f"INSERT INTO {st.REVIEW} (" in s]
 
 
 def test_legacy_upsert_is_the_old_statement_without_the_column():

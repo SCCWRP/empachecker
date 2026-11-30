@@ -4,7 +4,7 @@ import pytest
 
 from proj.logger_review_lib import store
 
-NEW_TABLES = {"sde.tbl_wq_logger_review", "sde.tbl_wq_logger_review_period", "sde.tbl_wq_logger_final"}
+NEW_TABLES = {store.REVIEW, store.PERIOD, store.FINAL}
 
 
 def tables(sql):

@@ -3,7 +3,7 @@
 A reviewer opens a logger submission, checks the automatic QC flags, edits thresholds, removes or
 marks periods, and finalizes, asks for another QA, or rejects. Sign-in is an allowlisted email plus
 a shared password whose PBKDF2 hash is LOGGER_REVIEW_PASSWORD_HASH in proj/config/config.json. Review writes touch only sde.tbl_wq_logger_review, sde.tbl_wq_logger_review_period
-and sde.tbl_wq_logger_final (see logger_review_lib/store.py). Raw data is never edited.
+and sde.tbl_wq_logger_final, with the _test suffix during the testing phase (store.TEST_SUFFIX). Raw data is never edited.
 
 The page's unit question lets a reviewer request another unit for a series; the choice is only
 recorded in the draft's thresholds and changes no threshold, flag or removal (the raw table and the

@@ -14,9 +14,13 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.exc import ProgrammingError
 
 RAW = "sde.tbl_wq_logger_raw"
-REVIEW = "sde.tbl_wq_logger_review"
-PERIOD = "sde.tbl_wq_logger_review_period"
-FINAL = "sde.tbl_wq_logger_final"
+# Testing phase: while Jan and Nicholas test the app, reviews, periods and final rows go to throwaway
+# *_test copies (database-admin/db/empa/logger-review-test-tables/). Set TEST_SUFFIX = "" to use the
+# real tables once both of them give an OK.
+TEST_SUFFIX = "_test"
+REVIEW = "sde.tbl_wq_logger_review" + TEST_SUFFIX
+PERIOD = "sde.tbl_wq_logger_review_period" + TEST_SUFFIX
+FINAL = "sde.tbl_wq_logger_final" + TEST_SUFFIX
 THRESHOLD = "sde.lu_wq_logger_qc_threshold"   # default thresholds, read only by the app
 CHUNK = 2000
 MIN_DATA_DATE = "2023-01-01"   # only submissions with a reading on or after this date are reviewed

@@ -92,6 +92,10 @@ which also serves the tests. Created by
 
 Review decisions and periods are saved in `sde.tbl_wq_logger_review` and
 `sde.tbl_wq_logger_review_period`; finalized copies go in `sde.tbl_wq_logger_final`.
+**Testing phase:** while Jan and Nicholas test the app, these three tables carry a `_test` suffix
+(`TEST_SUFFIX` in `proj/logger_review_lib/store.py`), throwaway copies created by
+`database-admin/db/empa/logger-review-test-tables/create_test_tables.sql`. Once both give an OK, set
+`TEST_SUFFIX = ""`, deploy, and drop the `_test` tables.
 Every parameter (series) of a submission has a Reviewed checkbox, saved with the draft in the
 `reviewed_parameters` jsonb column of `sde.tbl_wq_logger_review` (a list of series keys). Finalize
 and Finalize but need another QA are disabled until all are checked, and the decision endpoint

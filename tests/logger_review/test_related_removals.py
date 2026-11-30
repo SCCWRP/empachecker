@@ -72,4 +72,4 @@ def test_sql_is_read_only_and_parameterised():
     assert ":sid" in sql and not re.search(r"'(?!remove')[^']*'", sql)
     assert "period_type = 'remove'" in sql and "submissionid <> :sid" in sql
     assert re.findall(r"\bsde\.[a-z_]+", sql) and set(re.findall(r"\bsde\.[a-z_]+", sql)) == {
-        "sde.tbl_wq_logger_raw", "sde.tbl_wq_logger_review", "sde.tbl_wq_logger_review_period"}
+        store_mod.RAW, store_mod.REVIEW, store_mod.PERIOD}
