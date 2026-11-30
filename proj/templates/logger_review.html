@@ -72,6 +72,9 @@
   button:hover:not(:disabled) { background:var(--blue-dark); box-shadow:0 1px 3px rgba(60,64,67,.3),0 4px 8px 3px rgba(60,64,67,.15); }
   button:focus-visible { outline:3px solid var(--blue); outline-offset:3px; }
   button:disabled { opacity:.45; cursor:default; }
+  .pick-button { background:#fff; color:var(--blue); border:1px solid var(--border); box-shadow:none; }
+  .pick-button:hover:not(:disabled) { background:#e8f0fe; box-shadow:none; }
+  .pick-button[aria-pressed="true"] { background:#e8f0fe; border-color:var(--blue); }
   .control-tabs { display:none; gap:6px; }
   .control-tabs button { flex:1; }
   .data-fields,.threshold-fields,.editor { display:grid; gap:6px; }
@@ -187,7 +190,7 @@
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). Dragging on the plot only zooms.</li>
+      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
       <li>Removed from other submissions lists periods already removed in other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
@@ -218,7 +221,7 @@
         <button class="drawer-button" id="controls-toggle" type="button" aria-expanded="false" aria-controls="controls">Controls</button>
         <button class="drawer-button" id="review-toggle" type="button" aria-expanded="false" aria-controls="review">Review</button>
       </div>
-      <p id="plot-instruction" class="plot-instruction"><span class="header-label">Instruction:</span> Click and drag to zoom. Double-click to reset zoom.</p>
+      <p id="plot-instruction" class="plot-instruction"><span class="header-label">Instruction:</span> <span id="plot-instruction-text">Click and drag to zoom. Double-click to reset zoom.</span></p>
       <div id="plot-header" class="plot-header">
         <div id="plot-title" class="plot-title"></div>
         <div id="parameter-picker" class="parameter-picker plot-picker" hidden>
@@ -252,6 +255,7 @@
             <label class="selector-label" for="remove-start">Start cutting <input id="remove-start" type="datetime-local" step="60"></label>
             <label class="selector-label" for="remove-end">End cutting <input id="remove-end" type="datetime-local" step="60"></label>
           </div>
+          <button id="remove-pick" class="pick-button" type="button" aria-pressed="false">Select period on plot</button>
           <div class="period-buttons">
             <button id="remove-add" type="button">Remove this period</button>
             <button id="remove-cancel" type="button">Cancel</button>
@@ -264,6 +268,7 @@
             <label class="selector-label" for="keep-start">Start good <input id="keep-start" type="datetime-local" step="60"></label>
             <label class="selector-label" for="keep-end">End good <input id="keep-end" type="datetime-local" step="60"></label>
           </div>
+          <button id="keep-pick" class="pick-button" type="button" aria-pressed="false">Select period on plot</button>
           <div class="period-buttons">
             <button id="keep-add" type="button">Mark this period as good</button>
             <button id="keep-cancel" type="button">Cancel</button>
@@ -537,6 +542,7 @@ function periodPreview() {
 function hidePeriodForm(kind,redraw=true) {
   const pre=PERIODS[kind].pre,wasOpen=!$(pre+'-form').hidden;
   $(pre+'-form').hidden=true; $(pre+'-open').hidden=false;
+  if (pickKind===kind) {pickKind=null; renderPick();}
   for (const id of periodIds(kind)) $(id).value='';
   message(pre+'-message','');
   if (wasOpen&&redraw) draw();
@@ -569,6 +575,38 @@ function addPeriod(kind) {
 }
 function allStamps() {
   return [...new Set(Object.values(currentSubmission().series).flatMap(series=>series.timestamps))].sort();
+}
+let pickKind=null;
+function activePick() { return pickKind&&!$(PERIODS[pickKind].pre+'-form').hidden?pickKind:null; }
+function renderPick() {
+  for (const kind of Object.keys(PERIODS)) {
+    const b=$(PERIODS[kind].pre+'-pick'),on=activePick()===kind;
+    b.setAttribute('aria-pressed',String(on)); b.textContent=on?'Stop selecting on plot':'Select period on plot';
+  }
+}
+function setPick(kind) { pickKind=kind; renderPick(); draw(); }
+function plotStamp(v) {
+  const m=/^(\d{4}-\d{2}-\d{2})[ T](\d{2}):(\d{2})(?::(\d{2}))?/.exec(String(v||''));
+  return m?m[1]+'T'+m[2]+':'+m[3]+':'+(m[4]||'00'):'';
+}
+function handlePlotSelected(event) {
+  const kind=activePick(),range=event&&event.range&&event.range.x;
+  if (!kind) return;
+  if (kind&&Array.isArray(range)&&range.length===2) {
+    const a=plotStamp(range[0]),b=plotStamp(range[1]);
+    if (a&&b) {
+      const [low,high]=a<=b?[a,b]:[b,a],stamps=allStamps().filter(validStamp);
+      const start=stamps.find(t=>t>=low),end=stamps.filter(t=>t<=high).pop();
+      const pre=PERIODS[kind].pre;
+      if (start&&end&&start<=end) {
+        $(pre+'-start').value=minuteStamp(start,false); $(pre+'-end').value=minuteStamp(end,true);
+        message(pre+'-message','');
+        pickKind=null; renderPick();
+      } else message(pre+'-message','No readings in the dragged span. Drag across some readings.',true);
+    }
+  }
+  selectionRev++;
+  draw();
 }
 function handlePlotDoubleClick() {
   if (loading) return;
@@ -944,7 +982,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1087,6 +1125,7 @@ function plotSpec(entries) {
     legend:{orientation:'h',x:.5,xanchor:'center',y:-.22,yanchor:'top',borderwidth:0,groupclick:'togglegroup',itemwidth:40,font:{size:14}},
     uirevision:$('submission').value,autosize:true
   };
+  if (activePick()) {layout.dragmode='select';layout.selectdirection='h';layout.selections=[];layout.selectionrevision=selectionRev;}
   const traces=[];
   const legendId=(entries.find(([id])=>testsEnabled(id))||[])[0];
   const zones=[...new Set(entries.flatMap(([,s])=>s.zones))];
@@ -1177,13 +1216,15 @@ function renderPlot() {
   $('plot').appendChild(child);
   plotDiv=child;
   return Promise.resolve(Plotly.newPlot(child,traces,layout,PLOT_CONFIG)).then(()=>{
-    if (typeof child.on==='function') {child.on('plotly_doubleclick',handlePlotDoubleClick);}
+    if (typeof child.on==='function') {child.on('plotly_doubleclick',handlePlotDoubleClick);child.on('plotly_selected',handlePlotSelected);}
     lastSig=sig;lastSub=sub;
   });
 }
 function draw() {
   const n=plottedEntries().length;
   $('plot').hidden=!n;$('plot-empty').hidden=!!n;$('plot-instruction').hidden=!n;
+  const pk=activePick();
+  $('plot-instruction-text').textContent=pk?'Drag across the plot to fill in '+(pk==='remove'?'Start cutting and End cutting':'Start good and End good')+'. Double-click to reset zoom.':'Click and drag to zoom. Double-click to reset zoom.';
   const seq=++drawSeq;
   enqueue(()=>seq===drawSeq?renderPlot():undefined);
 }
@@ -1223,6 +1264,7 @@ for (const kind of Object.keys(PERIODS)) {
   for (const id of periodIds(kind)) {$(id).oninput=draw;$(id).onchange=draw;}
   $(pre+'-cancel').onclick=()=>hidePeriodForm(kind);
   $(pre+'-add').onclick=()=>addPeriod(kind);
+  $(pre+'-pick').onclick=()=>setPick(activePick()===kind?null:kind);
 }
 $('finalize').onclick=()=>finalize('finalized');
 function setDrawer(drawer) {

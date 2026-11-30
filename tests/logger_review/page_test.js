@@ -848,8 +848,25 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids['period-list'].children[0].children[1].onclick(); await sleep(20);
   assert.equal(app.ids['removed-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), []);
   assert.equal(dragmode(), 'zoom');
+  // Select period on plot: dragging only fills the times after the button is pressed, then goes back to zoom
+  assert(/<button id="remove-pick" class="pick-button" type="button" aria-pressed="false">Select period on plot<\/button>/.test(html));
+  btn('remove-open').onclick(); assert.equal(dragmode(), 'zoom');
+  btn('remove-pick').onclick();
+  assert.equal(btn('remove-pick').attrs['aria-pressed'], 'true'); assert.equal(dragmode(), 'select');
+  assert.equal(btn('remove-pick').textContent, 'Stop selecting on plot');
+  const pst = JSON.parse(JSON.stringify(app.get('allStamps()')));
+  app.get("handlePlotSelected({range:{x:['" + pst[2].replace('T', ' ') + ".5','" + pst[5].replace('T', ' ') + "']}})");
+  assert.equal(btn('remove-start').value, pst[2].slice(0, 16)); assert.equal(btn('remove-end').value, pst[5].slice(0, 16));
+  assert.equal(btn('remove-pick').attrs['aria-pressed'], 'false'); assert.equal(dragmode(), 'zoom');
+  assert.equal(btn('remove-form').hidden, false, 'the form stays open so the times can be adjusted');
+  // a drag while not selecting changes nothing
+  app.get("handlePlotSelected({range:{x:['" + pst[0].replace('T', ' ') + "','" + pst[1].replace('T', ' ') + "']}})");
+  assert.equal(btn('remove-start').value, pst[2].slice(0, 16));
+  // Cancel turns selecting off
+  btn('remove-pick').onclick(); assert.equal(dragmode(), 'select');
+  btn('remove-cancel').onclick(); assert.equal(dragmode(), 'zoom'); assert.equal(btn('remove-pick').attrs['aria-pressed'], 'false');
   // Mark a period as good: same form pattern in green
-  assert(!html.includes('id="plot-popup"') && !html.includes('id="period-confirm"') && !html.includes('id="period-undo"') && !html.includes('Remove points') && !html.includes('Drag across the plot'));
+  assert(!html.includes('id="plot-popup"') && !html.includes('id="period-confirm"') && !html.includes('id="period-undo"') && !html.includes('Remove points'));
   assert(/<button id="keep-open" type="button">Mark a period as good<\/button>/.test(html) && /Start good <input id="keep-start" type="datetime-local" step="60">/.test(html) && /End good <input id="keep-end" type="datetime-local" step="60">/.test(html) && />Mark this period as good<\/button>/.test(html));
   assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false);
   assert.equal(app.ids['kept-block'].hidden, true);
@@ -904,8 +921,8 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['keep-list'].children.length, 1);
   assert.equal(app.ids['keep-list'].children[0].children[0].textContent, 'Jun 28, 2025 10:00 to Jun 28, 2025 12:15');
   assert.equal(dragmode(), 'zoom');
-  // drag selection is gone: nothing handles plotly_selected, so dragging never adds periods
-  assert(!html.includes('handlePlotSelected') && !html.includes('plotly_selected') && !html.includes("'select'"));
+  // drag-select exists only behind Select period on plot (see the remove-pick checks above)
+  assert((html.match(/layout\.dragmode='select'/g) || []).length === 1 && /if \(activePick\(\)\) \{layout\.dragmode='select'/.test(html));
   // restore
   app.ids['keep-list'].children[0].children[1].onclick(); await sleep(20);
   assert.equal(app.ids['kept-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.keptPeriods)), []);
