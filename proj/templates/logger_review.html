@@ -8,6 +8,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Google+Sans:wght@400;500;700&family=Roboto:wght@400;500;700&display=swap" rel="stylesheet">
 <script src="{{ static_base }}/plotly.min.js"></script>
+<link rel="stylesheet" href="{{ static_base }}/driver.css">
+<script src="{{ static_base }}/driver.js.iife.js"></script>
 <style>
   :root { --blue:#1a73e8; --blue-dark:#1765cc; --red:#d93025; --green:#1e8e3e; --ink:#202124; --ink-light:#5f6368; --border:#dadce0; --bg:#f8f9fa; --card:#fff; }
   * { box-sizing:border-box; }
@@ -118,6 +120,14 @@
   .related-who { display:block; font-weight:500; }
   .account { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
   .account-email { min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:.875rem; }
+  .account-actions { display:flex; flex:none; gap:4px; }
+  .driver-popover.lr-tour { font-family:Roboto, system-ui, sans-serif; color:var(--ink); border-radius:8px; max-width:340px; }
+  .driver-popover.lr-tour .driver-popover-title { font-family:'Google Sans', Roboto, sans-serif; font-size:1rem; font-weight:500; }
+  .driver-popover.lr-tour .driver-popover-description { font-size:.875rem; line-height:1.4; }
+  .driver-popover.lr-tour .driver-popover-progress-text { color:var(--ink-light); font-size:.8125rem; }
+  .driver-popover.lr-tour .driver-popover-footer button { min-height:32px; border:0; border-radius:20px; padding:6px 14px; background:var(--blue); color:#fff; font:500 .875rem Roboto, system-ui, sans-serif; text-shadow:none; box-shadow:0 1px 2px rgba(60,64,67,.3),0 1px 3px 1px rgba(60,64,67,.15); }
+  .driver-popover.lr-tour .driver-popover-footer button:hover { background:var(--blue-dark); }
+  .driver-popover.lr-tour .driver-popover-footer button.driver-popover-btn-disabled { opacity:.45; }
   .text-button { flex:none; width:auto; min-height:0; padding:2px 4px; border:0; border-radius:4px; background:none; box-shadow:none; color:var(--blue); font-size:.875rem; }
   .text-button:hover { background:none; text-decoration:underline; }
   .next-link { display:inline; padding:0; font:inherit; font-weight:500; text-align:left; text-decoration:underline; cursor:pointer; overflow-wrap:anywhere; }
@@ -199,13 +209,13 @@
   <p id="app-message" class="message" role="status" hidden></p>
   <div id="workspace" class="workspace" data-drawer="">
     <aside id="controls" class="card controls" data-section="data" aria-label="Submission controls">
-      <div class="account"><span id="reviewer-email" class="account-email"></span><button id="sign-out" class="text-button" type="button">Sign out</button></div>
-      <div class="row2">
+      <div class="account"><span id="reviewer-email" class="account-email"></span><span class="account-actions"><button id="tour-start" class="text-button" type="button">Take the tour</button><button id="sign-out" class="text-button" type="button">Sign out</button></span></div>
+      <div id="site-year-row" class="row2">
         <div class="selector-label"><span id="site-dd-label">Estuary</span><div id="site" class="dd"></div></div>
         <div class="selector-label"><span id="year-dd-label">Year</span><div id="year" class="dd"></div></div>
       </div>
-      <div class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
-      <div class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
+      <div id="submission-field" class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
+      <div id="parameter-field" class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
       <div id="test-picker" class="test-picker" hidden>
         <div id="threshold-wrap" class="threshold-wrap" hidden>
@@ -246,8 +256,8 @@
         </div>
         <label id="unit-field" class="selector-label" for="unit-select" hidden>Unit <select id="unit-select"></select></label>
       </fieldset>
-      <label class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
-      <div class="period-block">
+      <label id="remove-fails-row" class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
+      <div id="period-block" class="period-block">
         <span id="periods-label" class="group-label">Periods</span>
         <button id="remove-open" type="button">Remove a period</button>
         <div id="remove-form" class="period-fields" hidden>
@@ -288,8 +298,8 @@
         <span id="kept-heading" class="group-label">Marked as good</span>
         <ul id="keep-list" class="period-list" aria-labelledby="kept-heading"></ul>
       </div>
-      <label class="notes-field" for="notes">Notes<textarea id="notes"></textarea></label>
-      <div class="review-actions">
+      <label id="notes-field" class="notes-field" for="notes">Notes<textarea id="notes"></textarea></label>
+      <div id="review-actions" class="review-actions">
         <button id="finalize-parameter" type="button" hidden>Finalize this parameter</button>
         <span id="finalize-wrap" class="finalize-wrap"><button id="finalize" type="button">Finalize this submission</button></span>
         <span id="finalize-hint" class="sr-only"></span>
@@ -1279,7 +1289,56 @@ $('reviewer-email').textContent=LR_EMAIL;
 $('sign-out').onclick=()=>{
   fetch(LR_BASE+'/logger-review/api/logout',{method:'POST'}).catch(()=>{}).then(()=>{if(typeof location!=='undefined')location.href=LR_BASE+'/logger-review';});
 };
-loadSubmissionList();
+// Guided tour (Driver.js, served from static). Starts once per browser after the first load; Take the tour replays it.
+const TOUR_KEY='empa.logger-review.tour.v1';
+const TOUR_STEPS=[
+  {id:null,title:'Welcome to Logger Review',text:'This short tour shows how to review a logger submission. Use Next and Back to move, or close it any time. Take the tour, at the top left, plays it again.'},
+  {id:'site-year-row',area:'controls',title:'Pick an estuary and year',text:'Estuary and Year narrow the list to the submissions with readings at that place and time.'},
+  {id:'submission-field',area:'controls',title:'Pick a submission',text:'Submission ID opens one logger submission. Its readings are plotted in the middle.'},
+  {id:'parameter-field',area:'controls',title:'Parameter under review',text:'Pick the parameter to review. The QC tests, thresholds and unit question follow this parameter.'},
+  {id:'test-toggles',area:'controls',title:'QC tests on the plot',text:'Range, Spike, Rate of change and Flatline. Circles are suspect readings and crosses are failed readings, colored by test. These toggles only show or hide the markers. They never change the limits or what is removed.'},
+  {id:'threshold-wrap',area:'controls',title:'Thresholds',text:'Edit any suspect or fail limit and the plot updates right away. Reset thresholds goes back to the defaults.'},
+  {id:'plot-card',area:'plot',title:'The plot',text:'Drag to zoom and double-click to reset. Hover a point to see its time, value and flags.'},
+  {id:'parameter-picker',area:'plot',title:'Plot parameters',text:'Add other parameters from this submission to compare them on the same time axis. Only the parameter under review is tested.'},
+  {id:'unit-question',area:'review',title:'Check the unit',text:'If the failures look like a unit mistake, answer Yes and pick the correct unit. This only records the request. Finalizing the parameter sends the data manager the fix for the raw data.'},
+  {id:'remove-fails-row',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test.'},
+  {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Mark a period as good works the same way.'},
+  {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
+  {id:'notes-field',area:'review',title:'Notes',text:'Notes save as you type.'},
+  {id:'review-actions',area:'review',title:'Finalize',text:'Finalize this parameter when you are done with it. Once every parameter is finalized, Finalize this submission saves the reviewed data.'},
+  {id:'tour-start',area:'controls',title:'Replay the tour',text:'Click Take the tour to see this again.'}
+];
+let tour=null;
+function tourLib() { const d=typeof window!=='undefined'&&window.driver; return d&&d.js&&typeof d.js.driver==='function'?d.js.driver:null; }
+function shownForTour(el) { return !!el&&!el.hidden&&!(typeof el.closest==='function'&&el.closest('[hidden]')); }
+function narrowLayout() { return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(max-width:900px)').matches; }
+function tourSteps() {
+  return TOUR_STEPS.filter(s=>!s.id||shownForTour($(s.id))).map(s=>({
+    element:s.id?$(s.id):undefined, area:s.area||'',
+    popover:{title:s.title,description:s.text,side:s.area==='review'?'left':s.area==='controls'?'right':'bottom',align:'start'}
+  }));
+}
+function markTourSeen() { try { localStorage.setItem(TOUR_KEY,'1'); } catch (e) {} }
+function tourSeen() { try { return localStorage.getItem(TOUR_KEY)==='1'; } catch (e) { return false; } }
+function startTour() {
+  const make=tourLib(); if (!make||loading||tour) return false;
+  const steps=tourSteps();
+  tour=make({
+    steps, showProgress:true, progressText:'{'+'{current}} of {'+'{total}}', popoverClass:'lr-tour',
+    nextBtnText:'Next', prevBtnText:'Back', doneBtnText:'Done', allowClose:true, smoothScroll:true,
+    onHighlightStarted:(el,step)=>{
+      if (!narrowLayout()) return;
+      const want=step.area==='controls'||step.area==='review'?step.area:'';
+      if ($('workspace').dataset.drawer!==want) { setDrawer(want); setTimeout(()=>{ if (tour) tour.refresh(); },0); }
+    },
+    onDestroyed:()=>{ tour=null; markTourSeen(); if (narrowLayout()) setDrawer(''); }
+  });
+  tour.drive();
+  return true;
+}
+function maybeStartTour() { if (!tourSeen()&&LIST.length&&loadedSubmission) startTour(); }
+$('tour-start').onclick=()=>startTour();
+loadSubmissionList().then(maybeStartTour);
 </script>
 </body>
 </html>

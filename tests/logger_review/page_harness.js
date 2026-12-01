@@ -27,7 +27,9 @@ class Element {
 }
 
 // routes: function (method, url, body) -> {status, json} or a promise of it
-function boot(routes, { storage = false } = {}) {
+// tourStorage: the only browser storage the page may use is the tour-seen flag; any other key fails.
+// tourDriver: a fake Driver.js factory exposed as window.driver.js.driver.
+function boot(routes, { storage = false, tourStorage = null, tourDriver = null } = {}) {
   const ids = {}, calls = [], plots = [], docListeners = {};
   for (const [, tag, before, id, after] of html.matchAll(/<([a-z][\w-]*)\b([^>]*?)\bid="([^"]+)"([^>]*)>/g)) {
     assert(!ids[id], 'duplicate id ' + id);
@@ -43,10 +45,14 @@ function boot(routes, { storage = false } = {}) {
   const ctx = vm.createContext({
     console, Float64Array, Uint8Array, setTimeout, clearTimeout, fetch: fetchMock,
     Option: function (text, value) { this.text = text; this.value = value; },
-    window: { innerHeight: 800 },
+    window: { innerHeight: 800, ...(tourDriver ? { driver: { js: { driver: tourDriver } } } : {}) },
     document: { getElementById: id => ids[id], createElement: tag => new Element(tag), addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); } },
     Plotly: { react: () => Promise.resolve(), newPlot: () => Promise.resolve(), relayout: () => Promise.resolve(), purge: () => Promise.resolve() },
-    get localStorage() { throw new Error('localStorage must not be used'); },
+    get localStorage() {
+      if (!tourStorage) throw new Error('localStorage must not be used');
+      const only = k => assert.equal(k, 'empa.logger-review.tour.v1', 'only the tour flag may be stored');
+      return { getItem: k => { only(k); return tourStorage[k] ?? null; }, setItem: (k, v) => { only(k); tourStorage[k] = String(v); } };
+    },
   });
   vm.runInContext(qcSource, ctx);
   for (const [, attrs, code] of html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)) {

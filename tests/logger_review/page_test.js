@@ -51,7 +51,10 @@ let passed = 0;
 const ok = (name) => { passed++; console.log('ok', name); };
 
 (async () => {
-  assert(!/localStorage/.test(html) && !/locally/i.test(html), 'no localStorage or "locally" in page');
+  // review data never goes to browser storage; the only use is the tour-seen flag in these two functions
+  const storageLines = html.split('\n').filter(l => /localStorage/.test(l));
+  assert.deepEqual(storageLines.map(l => l.trim().split('(')[0]), ['function markTourSeen', 'function tourSeen'], 'localStorage only for the tour flag');
+  assert(!/locally/i.test(html), 'no "locally" in page');
   assert(!/(–|—)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')), 'no dashes as punctuation');
   assert(html.includes('/plotly.min.js') && !html.includes('cdn.jsdelivr') && !html.includes('zoom-reset'));
   ok('page has no localStorage, locally, CDN plotly');
@@ -549,7 +552,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(table().children[1].children[1].children.map(r => r.children[0].textContent), ['Range min', 'Range max', 'Spike', 'ROC (SD)', 'Min jump', 'Flatline (n)']);
   assert.equal(table().children[2].children[0].textContent, 'Reset thresholds');
   assert(!/Threshold table|Rate of change \(SD\)|Flatline \(repeats\)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
-  assert(/<div class="row2">\s*<div class="selector-label"><span id="site-dd-label">[\s\S]*?id="year-dd-label"/.test(html) && !/status-filter|Status<\/span>/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')) && /<\/div>\s*<div class="selector-label"><span id="submission-dd-label">Submission ID/.test(html) && !/<div class="row2">\s*<div class="selector-label"><span id="submission-dd-label"/.test(html), 'Site/Year share a row, no Status dropdown, Submission ID spans its own row');
+  assert(/<div id="site-year-row" class="row2">\s*<div class="selector-label"><span id="site-dd-label">[\s\S]*?id="year-dd-label"/.test(html) && !/status-filter|Status<\/span>/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')) && /<\/div>\s*<div id="submission-field" class="selector-label"><span id="submission-dd-label">Submission ID/.test(html) && !/class="row2">\s*<div (id="[^"]*" )?class="selector-label"><span id="submission-dd-label"/.test(html), 'Site/Year share a row, no Status dropdown, Submission ID spans its own row');
   assert(/@media \(max-width:600px\) \{ \.row2 \{ grid-template-columns:minmax\(0,1fr\)/.test(html), 'rows collapse at phone width');
   assert(/\.row2 \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);[^}]*min-width:0/.test(html) && /\.threshold-table \{ width:100%;[^}]*table-layout:fixed/.test(html) && /select,input,textarea \{ width:100%; max-width:100%; min-width:0/.test(html), 'left panel grid, table and fields cannot overflow the panel');
   // changing the parameter under review keeps the overlay, moves markers, table and the locked checkbox
@@ -774,7 +777,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(!/id="remove-period"[^>]*type="checkbox"|id="keep-open"[^>]*type="checkbox"/.test(html));
   assert(/<input id="remove-fails" class="switch" type="checkbox" role="switch">/.test(html));
   assert(/\.switch\s*\{[^}]*appearance:none/.test(html) && /\.switch:checked/.test(html) && /\.switch:focus-visible/.test(html));
-  assert(/<label class="switch-row" for="remove-fails"><span>Remove failing points<\/span>/.test(html));
+  assert(/<label id="remove-fails-row" class="switch-row" for="remove-fails"><span>Remove failing points<\/span>/.test(html));
   assert(/class="group-label">Periods</.test(html));
   assert(!/Remove all points that fail|Remove points within the period|Mark points within the period/.test(html));
   state = {}; app = await bootOpen(makeRoutes(state));
@@ -1118,6 +1121,38 @@ const ok = (name) => { passed++; console.log('ok', name); };
     release(); await pend; await sleep(10);
     assert.equal(a.ids['plot-loading'].hidden, true);
     ok('removed from other submissions: region, confirm, cancel, clipped save, preview, loading');
+  }
+  {
+    // guided tour: starts once after the first load, skips hidden targets, replays from Take the tour
+    assert(html.includes('/driver.js.iife.js') && html.includes('/driver.css') && !html.includes('cdn.jsdelivr'));
+    assert(!html.includes("'{{current}}"), 'progress text must not be a Jinja expression');
+    const made = []; const fake = cfg => { const t = { cfg, driven: 0, drive() { t.driven++; }, refresh() {}, destroy() { cfg.onDestroyed && cfg.onDestroyed(); } }; made.push(t); return t; };
+    const store = {};
+    const t1 = boot(makeRoutes({}), { tourStorage: store, tourDriver: fake }); await sleep(60);
+    assert.equal(made.length, 1, 'tour starts automatically'); assert.equal(made[0].driven, 1);
+    const steps = made[0].cfg.steps;
+    assert.equal(steps[0].element, undefined, 'welcome step has no target');
+    for (const st of steps.slice(1)) { assert(st.element && !st.element.hidden, 'every step targets a shown element'); assert(st.popover.title && st.popover.description); }
+    assert(steps.every(st => !/(–|—)/.test(st.popover.title + st.popover.description)), 'no dashes in tour text');
+    const ids = Object.entries(t1.ids);
+    const idOf = el => (ids.find(([, e]) => e === el) || [])[0];
+    const targets = steps.slice(1).map(st => idOf(st.element));
+    for (const id of ['site-year-row', 'submission-field', 'parameter-field', 'plot-card', 'remove-fails-row', 'period-block', 'notes-field', 'review-actions', 'tour-start']) assert(targets.includes(id), 'tour covers ' + id);
+    assert(!targets.includes('related-block'), 'hidden related block is skipped');
+    assert.equal(store['empa.logger-review.tour.v1'], undefined, 'not marked seen until closed');
+    made[0].destroy();
+    assert.equal(store['empa.logger-review.tour.v1'], '1', 'closing marks the tour seen');
+    t1.ids['tour-start'].onclick(); assert.equal(made.length, 2, 'Take the tour replays it');
+    t1.ids['tour-start'].onclick(); assert.equal(made.length, 2, 'no second tour while one is open');
+    made[1].destroy();
+    // a browser that has seen it does not start it again
+    boot(makeRoutes({}), { tourStorage: store, tourDriver: fake }); await sleep(60);
+    assert.equal(made.length, 2, 'seen tour does not auto start');
+    // storage blocked: the tour still runs and nothing breaks
+    const blocked = boot(makeRoutes({}), { tourDriver: fake }); await sleep(60);
+    assert.equal(made.length, 3); made[2].destroy();
+    assert.equal(blocked.get('loadedSubmission'), '1770678690');
+    ok('guided tour: auto start once, shown targets only, replay, storage only for the seen flag');
   }
   console.log('page tests passed', passed);
   process.exit(0);
