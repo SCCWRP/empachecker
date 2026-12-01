@@ -31,7 +31,9 @@ from .utils.mail import send_mail
 
 logger_review = Blueprint("logger_review", __name__)
 
-# Only these reviewers may sign in. Compared lowercased and trimmed.
+# Only these reviewers may sign in. Compared lowercased and trimmed. The live list is
+# LOGGER_REVIEW_ALLOWED_EMAILS in the untracked proj/config/config.json, so outside reviewers'
+# addresses stay out of this public repo; this tuple is only the fallback when that key is unset.
 ALLOWED_EMAILS = ("duyn@sccwrp.org", "janw@sccwrp.org")
 
 MAX_TRIES = 5                 # wrong passwords per email before a lockout
@@ -106,6 +108,16 @@ def password_ok(password):
     return hmac.compare_digest(got, digest)
 
 
+def allowed_emails():
+    """Reviewers who may sign in: LOGGER_REVIEW_ALLOWED_EMAILS from config.json, else ALLOWED_EMAILS."""
+    configured = current_app.config.get("LOGGER_REVIEW_ALLOWED_EMAILS")
+    if isinstance(configured, (list, tuple)):
+        emails = tuple(clean_email(e) for e in configured if isinstance(e, str) and e.strip())
+        if emails:
+            return emails
+    return ALLOWED_EMAILS
+
+
 def json_body():
     body = request.get_json(silent=True)
     return body if isinstance(body, dict) else {}
@@ -116,7 +128,7 @@ def current_reviewer():
     email = session.get("logger_review_email")
     signed = session.get("logger_review_signed_at")
     if not email or not isinstance(signed, (int, float)) or time.time() - signed > SESSION_SECONDS \
-            or email not in ALLOWED_EMAILS:
+            or email not in allowed_emails():
         for k in ("logger_review_email", "logger_review_signed_at"):
             session.pop(k, None)
         return None
@@ -130,7 +142,7 @@ def sign_in():
     password = body.get("password") if isinstance(body.get("password"), str) else ""
     if not EMAIL.match(email):
         raise ApiError(400, "invalid_email", "Enter a valid email address.")
-    if email not in ALLOWED_EMAILS:
+    if email not in allowed_emails():
         raise ApiError(403, "email_not_authorized", "This email is not authorized to use logger review.")
     now = time.time()
     with _lock:

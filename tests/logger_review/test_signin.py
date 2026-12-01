@@ -32,6 +32,35 @@ def test_allowlist_constant():
     assert lr.ALLOWED_EMAILS == ("duyn@sccwrp.org", "janw@sccwrp.org")
 
 
+def configured_client(emails):
+    return make_app(FakeStore([], {}), LOGGER_REVIEW_PASSWORD_HASH=HASH,
+                    LOGGER_REVIEW_ALLOWED_EMAILS=emails).test_client()
+
+
+def test_config_allowlist_replaces_the_fallback():
+    c = configured_client(["duyn@sccwrp.org", " Reviewer@Example.org "])
+    assert sign_in(c, "reviewer@example.org", PASSWORD).status_code == 200
+    c = configured_client(["duyn@sccwrp.org", " Reviewer@Example.org "])
+    assert sign_in(c, "janw@sccwrp.org", PASSWORD).status_code == 403
+
+
+def test_session_ends_when_email_leaves_the_config_list():
+    app = make_app(FakeStore([], {}), LOGGER_REVIEW_PASSWORD_HASH=HASH,
+                   LOGGER_REVIEW_ALLOWED_EMAILS=["reviewer@example.org"])
+    c = app.test_client()
+    assert sign_in(c, "reviewer@example.org", PASSWORD).status_code == 200
+    assert c.get(URL + "submissions").status_code != 401
+    app.config["LOGGER_REVIEW_ALLOWED_EMAILS"] = ["duyn@sccwrp.org"]
+    assert c.get(URL + "submissions").status_code == 401
+
+
+@pytest.mark.parametrize("bad", [None, [], "reviewer@example.org", [None, "  "]])
+def test_missing_or_bad_config_falls_back_to_the_constant(bad):
+    c = configured_client(bad)
+    assert sign_in(c, "janw@sccwrp.org", PASSWORD).status_code == 200
+    assert sign_in(configured_client(bad), "reviewer@example.org", PASSWORD).status_code == 403
+
+
 def test_listed_email_with_password_signs_in(client):
     assert client.get(URL + "submissions").status_code == 401
     r = sign_in(client, "  DuyN@SCCWRP.org ", PASSWORD)
