@@ -25,6 +25,7 @@ from flask import Blueprint, current_app, g, jsonify, redirect, render_template,
 
 from .logger_review_lib import removal, unit_change, unit_review, validation
 from .logger_review_lib import series as sr
+from .logger_review_lib import store as store_tables
 from .logger_review_lib.store import ReviewTablesMissing, Store, reviewed_column_missing
 from .logger_review_lib.validation import ValidationError
 from .utils.mail import send_mail
@@ -586,9 +587,18 @@ def list_unit_review():
                     "factor": unit_review.FACTOR, "lastChecked": max(checked) if checked else None, "refresh": refresh})
 
 
+def unit_writes_blocked_while_testing():
+    """While the app writes reviews to the *_test tables (store.TEST_SUFFIX set), nothing may write to
+    the real sde.tbl_wq_logger_unit_review table either. The page never calls these routes."""
+    if store_tables.TEST_SUFFIX:
+        raise ApiError(403, "disabled_during_testing",
+                       "Unit review changes are turned off while the app is being tested.")
+
+
 @logger_review.post("/logger-review/api/unit-review/refresh")
 def post_unit_refresh():
     user = reviewer_or_401()
+    unit_writes_blocked_while_testing()
     started = start_unit_refresh(current_app._get_current_object(), user)
     with _unit_lock:
         refresh = dict(_unit_refresh)
@@ -598,6 +608,7 @@ def post_unit_refresh():
 @logger_review.put("/logger-review/api/unit-review/<int:objectid>")
 def put_unit(objectid):
     user = reviewer_or_401()
+    unit_writes_blocked_while_testing()
     body = json_body()
     unit = body.get("correctUnit")
     if unit is not None and not isinstance(unit, str):
@@ -657,6 +668,7 @@ def get_unit_submission(sid):
 @logger_review.put("/logger-review/api/unit-review/submissions/<sid>/confirm")
 def confirm_unit_submission(sid):
     user = reviewer_or_401()
+    unit_writes_blocked_while_testing()
     sid = validation.submission_id(sid)
     body = json_body()
     units = body.get("units")

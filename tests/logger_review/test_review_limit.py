@@ -1,6 +1,7 @@
 """The tool opens only REVIEW_SUBMISSION_IDS (Jan and Nicholas's 5 test submissions)."""
 from fakes import FakeUnitStore
 from proj import logger_review as lr
+from proj.logger_review_lib import store as store_mod
 from test_api import SID, make, make_app, store, raw  # noqa: F401  (fixtures)
 from test_unit_review import MEANS
 import time
@@ -41,7 +42,8 @@ def test_none_opens_everything(store):  # noqa: F811
     assert j["total"] > 2
 
 
-def test_unit_review_lists_only_open_submissions():
+def test_unit_review_lists_only_open_submissions(monkeypatch):
+    monkeypatch.setattr(store_mod, "TEST_SUFFIX", "")   # refresh writes are blocked during the testing phase
     st = FakeUnitStore([], {}, means=MEANS)
     app = make_app(st, LOGGER_REVIEW_SYNC_REFRESH=True)
     c = app.test_client()

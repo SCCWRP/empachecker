@@ -34,9 +34,27 @@ def client(means=MEANS, who=A):
 
 
 @pytest.fixture(autouse=True)
-def reset_refresh_state():
+def reset_refresh_state(request, monkeypatch):
     lr._unit_refresh.update(running=False, startedAt=None, finishedAt=None, error=None, flagged=None)
+    # these tests cover the unit review writes as they work after the testing phase (real tables)
+    if "testing_phase" not in request.keywords:
+        monkeypatch.setattr(st, "TEST_SUFFIX", "")
     yield
+
+
+@pytest.mark.testing_phase
+def test_unit_review_writes_are_blocked_while_testing():
+    assert st.TEST_SUFFIX == "_test"
+    c, store = client()
+    before = [dict(r) for r in store.list_unit_reviews()]
+    r = c.post("/logger-review/api/unit-review/refresh")
+    assert r.status_code == 403 and r.get_json()["error"]["code"] == "disabled_during_testing"
+    assert c.put("/logger-review/api/unit-review/1", json={"correctUnit": "ft"}).status_code == 403
+    assert c.put("/logger-review/api/unit-review/submissions/200/confirm", json={"units": {}}).status_code == 403
+    assert [dict(r) for r in store.list_unit_reviews()] == before
+    # signed out still gets 401 first
+    c2, _ = client(who=None)
+    assert c2.post("/logger-review/api/unit-review/refresh").status_code == 401
 
 
 # ---- flag logic
