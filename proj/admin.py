@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 
 from .utils.db import metadata_summary
+from .utils.custom_lookups import apply_custom_lookups
 from .utils.route_auth import requires_auth
 from .utils.mail import send_mail
 
@@ -74,8 +75,8 @@ def schema():
             print("tbl: ")
             print(tbl)
             df = metadata_summary(tbl, eng)
-            
-            
+            df = apply_custom_lookups(df, tbl)
+
             df['lookuplist_table_name'] = df['lookuplist_table_name'].apply(
                 lambda x: f"""<a target=_blank href=/{current_app.script_root}/scraper?action=help&layer={x}>{x}</a>""" if pd.notnull(x) else ''
             )
