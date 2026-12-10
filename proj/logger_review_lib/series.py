@@ -17,9 +17,19 @@ from . import qc_harness as qh
 
 LIB_DIR = Path(__file__).resolve().parent
 THRESHOLDS_FILE = LIB_DIR / "thresholds_main.json"
-PARAMS = ["h2otemp", "conductivity", "salinity", "do", "do_pct", "depth", "pressure",
+PARAMS = ["h2otemp", "true_conductivity", "specific_conductivity", "salinity", "do", "do_pct", "depth", "pressure",
           "atmospheric_pressure", "qvalue", "ph", "turbidity", "chlorophyll", "orp"]
 FIXED_UNITS = {"do_pct": "%", "qvalue": "unitless", "ph": "pH units"}
+# True and specific conductivity are separate raw columns but share one threshold set (the
+# "conductivity" row of lu_wq_logger_qc_threshold) and one unit column (raw_conductivity_unit).
+SHARED_BASE = {"true_conductivity": "conductivity", "specific_conductivity": "conductivity"}
+
+
+def base_param(p):
+    """The parameter whose thresholds, unit column and unit lookup this parameter uses."""
+    return SHARED_BASE.get(p, p)
+
+
 LABELS = {p: "raw_" + p for p in PARAMS}   # the exact raw column each series is read from (Duy: no interpreted names)
 OFFSET_HOURS = {"UTC": 0, "PDT": 7, "PST": 8}
 MISSING_VALUE = -88
@@ -115,7 +125,7 @@ def raw_factor(p, unit, canonical):
         return {"m": 1.0, "meters": 1.0, "cm": 0.01}.get(u)
     if p in {"pressure", "atmospheric_pressure"}:
         return {"cmh2o": 1.0, "kpa": 10.1972, "mbar": 1.01972, "dbar": 101.972, "psi": 70.307}.get(u)
-    if p == "conductivity":
+    if base_param(p) == "conductivity":
         return {"ms/cm": 1.0, "us/cm": 0.001}.get(u)
     if p == "salinity" and u in {"ppt", "psu"}:
         return 1.0
@@ -129,7 +139,7 @@ def thresholds_for_raw(p, unit, cfg, region=None):
 
     A parameter may carry range_by_region ({region: range block}); the site's region picks it,
     otherwise the plain range applies (2026-10-29: South temperature only)."""
-    b = copy.deepcopy(cfg.get(p, {}))
+    b = copy.deepcopy(cfg.get(base_param(p), {}))
     regional = (b.get("range_by_region") or {}).get(region)
     if regional:
         b["range"] = regional
@@ -192,7 +202,7 @@ def build_series(rows, cfg, sites=None):
             vals = [r.get("raw_" + p) for r in group]
             if not any(not is_missing(v) for v in vals):
                 continue
-            unit_of = lambda r: r.get("raw_" + p + "_unit") or FIXED_UNITS.get(p, "Not recorded")
+            unit_of = lambda r: r.get("raw_" + base_param(p) + "_unit") or FIXED_UNITS.get(p, "Not recorded")
             for unit in sorted({unit_of(r) for r in group}):
                 selected = [r for r in group if unit_of(r) == unit]
                 local = pd.to_datetime([r["samplecollectiontimestamp"] for r in selected])

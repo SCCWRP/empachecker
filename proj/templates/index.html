@@ -624,22 +624,26 @@
     const press = document.querySelector('#logger_raw-ctd_pressureunit-select');
     const temp = document.querySelector('#logger_raw-ctd_temperatureunit-select');
     const cond = document.querySelector('#logger_raw-ctd_conductivityunit-select');
+    const condType = document.querySelector('#logger_raw-ctd_conductivitytype-select');
     
     if (String(document.querySelector('#logger_raw-sensortype-select').value).toLowerCase() === 'ctd') {
       tz?.parentElement.classList.remove('hidden');
       press?.parentElement.classList.remove('hidden');
       temp?.parentElement.classList.remove('hidden');
       cond?.parentElement.classList.remove('hidden');
+      condType?.parentElement.classList.remove('hidden');
     } else {
       tz?.parentElement.classList.add('hidden')
       press?.parentElement.classList.add('hidden');
       temp?.parentElement.classList.add('hidden');
       cond?.parentElement.classList.add('hidden');
+      condType?.parentElement.classList.add('hidden');
       
       tz.value = '';
       press.value = '';
       temp.value = '';
       cond.value = '';
+      if (condType) condType.value = '';
 
     }
   })
@@ -649,6 +653,7 @@
   document.querySelector('#logger_raw-ctd_pressureunit-select')?.parentElement.classList.add('hidden');
   document.querySelector('#logger_raw-ctd_temperatureunit-select')?.parentElement.classList.add('hidden');
   document.querySelector('#logger_raw-ctd_conductivityunit-select')?.parentElement.classList.add('hidden');
+  document.querySelector('#logger_raw-ctd_conductivitytype-select')?.parentElement.classList.add('hidden');
   
 
 //   Array.from(document.getElementsByClassName('filetype-select-radio')).forEach(btn => {

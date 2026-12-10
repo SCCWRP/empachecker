@@ -366,7 +366,8 @@ def logger_raw(all_dfs):
         "raw_pressure_qcflag_robot",
         "raw_h2otemp_qcflag_robot", # No range lookup list
         "raw_ph_qcflag_robot",      # No range lookup list
-        "raw_conductivity_qcflag_robot",
+        "raw_true_conductivity_qcflag_robot",
+        "raw_specific_conductivity_qcflag_robot",
         "raw_turbidity_qcflag_robot",
         "raw_do_qcflag_robot",
         "raw_do_pct_qcflag_robot",  # No range lookup list

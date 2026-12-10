@@ -19,7 +19,7 @@ CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 def unit_column(parameter):
     if parameter not in sr.PARAMS:
         raise ValidationError("Unknown parameter")
-    return "raw_" + parameter + "_unit"
+    return "raw_" + sr.base_param(parameter) + "_unit"
 
 
 def quote(value):

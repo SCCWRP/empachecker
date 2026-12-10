@@ -11,7 +11,8 @@ import statistics
 FACTOR = 10
 
 # parameter -> raw unit column, or the fixed unit text when the raw table has no unit column
-UNIT_COLUMNS = {"h2otemp": "raw_h2otemp_unit", "conductivity": "raw_conductivity_unit",
+UNIT_COLUMNS = {"h2otemp": "raw_h2otemp_unit",
+                "true_conductivity": "raw_conductivity_unit", "specific_conductivity": "raw_conductivity_unit",
                 "salinity": "raw_salinity_unit", "do": "raw_do_unit", "do_pct": None,
                 "depth": "raw_depth_unit", "pressure": "raw_pressure_unit",
                 "atmospheric_pressure": "raw_atmospheric_pressure_unit", "qvalue": None, "ph": None,
@@ -20,7 +21,8 @@ FIXED_UNITS = {"do_pct": "%", "qvalue": "unitless", "ph": "pH units"}
 NOT_RECORDED = "Not recorded"
 
 # parameter -> checker lookup table that lists its allowed units (column "unit")
-LOOKUPS = {"h2otemp": "lu_temperature_unit", "conductivity": "lu_conductivity_unit",
+LOOKUPS = {"h2otemp": "lu_temperature_unit",
+           "true_conductivity": "lu_conductivity_unit", "specific_conductivity": "lu_conductivity_unit",
            "salinity": "lu_salinity_unit", "do": "lu_do_unit", "depth": "lu_depth_unit",
            "pressure": "lu_pressure_unit", "atmospheric_pressure": "lu_pressure_unit",
            "turbidity": "lu_turbidity_unit", "chlorophyll": "lu_chlorophyll_unit", "orp": "lu_orp_unit"}

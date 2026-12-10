@@ -88,6 +88,18 @@ def read_minidot(minidot_path):
     return minidot_data
 
 
+def conductivity_column_from_login(choice):
+    """Template column for the conductivity of a CTD file, from the login form choice."""
+    text = str(choice or '').strip().lower()
+    if text.startswith('spec'):
+        return 'raw_specific_conductivity'
+    if text.startswith('true'):
+        return 'raw_true_conductivity'
+    raise ValueError(
+        "Choose the conductivity type of the CTD file (True conductivity or Specific conductivity) on the login form."
+    )
+
+
 # this data is already in a friendly format :D
 # but no unit information at all, not even timezone D:
 
@@ -97,8 +109,12 @@ def read_ctd(ctd_path):
 
     ctd_data['samplecollectiontimestamp'] = pd.to_datetime(ctd_data['TimeStamp'])
 
+    # CTD files do not say which kind of conductivity they hold, so the submitter chooses on the
+    # login form (login_ctd_conductivitytype). True and specific conductivity are stored apart.
+    conductivity_column = conductivity_column_from_login(session['login_info'].get('login_ctd_conductivitytype'))
+
     template_to_raw_map = {
-        'raw_conductivity': 'Conductivity',
+        conductivity_column: 'Conductivity',
         'raw_pressure': 'Pressure',
         'raw_h2otemp': 'Temperature'
     }
@@ -211,10 +227,16 @@ def read_hydrolab(hydrolab_path):
     hydrolab_data['samplecollectiontimezone'] = TIMEZONE_MAP[hours_mins] \
         if hours_mins in TIMEZONE_MAP else "UNKNOWN"
 
+    # The header tells which kind of conductivity the file holds: 'Conductivity ...' is true
+    # conductivity, 'Specific Conductivity ...' is specific conductivity.
+    conductivity_header = 'Conductivity µS/cm (Conductivity)' \
+        if 'Conductivity µS/cm (Conductivity)' in hydrolab_data.columns \
+        else 'Specific Conductivity mS/cm (Conductivity)'
+    conductivity_column = 'raw_specific_conductivity' \
+        if conductivity_header.startswith('Specific') else 'raw_true_conductivity'
+
     template_to_raw_map = {
-        'raw_conductivity': 'Conductivity µS/cm (Conductivity)' \
-            if 'Conductivity µS/cm (Conductivity)' in hydrolab_data.columns \
-            else 'Specific Conductivity mS/cm (Conductivity)',
+        conductivity_column: conductivity_header,
         'raw_turbidity': 'Turbidity NTU (Turbidity/Brush)' \
             if 'Turbidity NTU (Turbidity/Brush)' in hydrolab_data.columns \
             else 'Turbidity mV (Turbidity/Brush)',
@@ -248,6 +270,10 @@ def read_hydrolab(hydrolab_path):
             .replace("µ", "u").replace(u"\N{DEGREE SIGN}", "deg ")
     )
 
+    # one shared unit column for both kinds of conductivity, read from the same header
+    hydrolab_data['raw_conductivity_unit'] = conductivity_header\
+        .rsplit(" (")[0].rsplit(" ")[-1].replace("µ", "u")
+
     hydrolab_data = hydrolab_data[TEMPLATE_COLUMNS]
 
     return hydrolab_data
@@ -274,7 +300,8 @@ def parse_raw_logger_data(loggertype: str, filepath: str):
         'raw_ph_qcflag_robot',
         'raw_pressure_qcflag_robot',
         'raw_chlorophyll_qcflag_robot',
-        'raw_conductivity_qcflag_robot',
+        'raw_true_conductivity_qcflag_robot',
+        'raw_specific_conductivity_qcflag_robot',
         'raw_orp_qcflag_robot',
         'raw_h2otemp_qcflag_robot',
         'raw_turbidity_qcflag_robot',

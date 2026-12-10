@@ -317,7 +317,7 @@ const API = LR_BASE + '/logger-review/api';
 const $ = id => document.getElementById(id);
 const clone = value => JSON.parse(JSON.stringify(value));
 const TESTS = {range:'Range', spike:'Spike', roc:'Rate of change', flatline:'Flatline'};
-const PARAMETER_COLORS={h2otemp:'#1f77b4',depth:'#e3812c',pressure:'#2a8c64',conductivity:'#8064a2',salinity:'#008c95',do:'#b64d7e',do_pct:'#936b20',atmospheric_pressure:'#697d32',qvalue:'#57758c',ph:'#a05b42',turbidity:'#606fba',chlorophyll:'#37866b',orp:'#b65d77'};
+const PARAMETER_COLORS={h2otemp:'#1f77b4',depth:'#e3812c',pressure:'#2a8c64',conductivity:'#8064a2',true_conductivity:'#8064a2',specific_conductivity:'#8064a2',salinity:'#008c95',do:'#b64d7e',do_pct:'#936b20',atmospheric_pressure:'#697d32',qvalue:'#57758c',ph:'#a05b42',turbidity:'#606fba',chlorophyll:'#37866b',orp:'#b65d77'};
 const FIELDS = {
   range:[['fail_min','Fail minimum'],['suspect_min','Suspect minimum'],['suspect_max','Suspect maximum'],['fail_max','Fail maximum']],
   spike:[['suspect','Suspect'],['fail','Fail']],
