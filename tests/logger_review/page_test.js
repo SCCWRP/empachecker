@@ -361,7 +361,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // immediate save on remove fails
   app.ids['remove-fails'].checked = true; app.ids['remove-fails'].onchange(); await sleep(20);
   assert.equal(puts(app).length, 2); assert.equal(puts(app)[1].body.removeFails, true);
-  // period via the typed inputs and the Remove this period button
+  // period via the typed inputs and the Remove selected period button
   const stamps0 = app.get('allStamps()'), p0 = stamps0[0].slice(0, 16) + ':00', p1 = stamps0[stamps0.length - 1].slice(0, 16) + ':00';
   app.ids['remove-open'].onclick();
   assert.equal(app.ids['remove-start'].value, p0.slice(0, 16)); assert.equal(app.ids['remove-end'].value, app.get('periodRange().max'));
@@ -814,7 +814,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // the removal period has typed inputs, no pick button or popup
   assert(!html.includes('id="remove-period"') && !html.includes('Drag across the plot to choose the period to remove'));
   assert(/<input id="remove-start" type="datetime-local" step="60">/.test(html) && /<input id="remove-end" type="datetime-local" step="60">/.test(html));
-  assert(/Start cutting <input/.test(html) && /End cutting <input/.test(html) && />Remove this period<\/button>/.test(html));
+  assert(/Start cutting <input/.test(html) && /End cutting <input/.test(html) && />Remove selected period<\/button>/.test(html));
   assert(!/Start Cutting:|End Cutting:/.test(html));
   assert(/<button id="remove-open" type="button">Remove a period<\/button>/.test(html) && />Cancel<\/button>/.test(html));
   // hidden by default; the button reveals the inputs prefilled with the series start and end, min and max set
@@ -875,26 +875,39 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.get("collectControls($('period-list'),[]).find(c=>c.tagName==='BUTTON')").onclick(); await sleep(20);
   assert.equal(app.ids['removed-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), []);
   assert.equal(dragmode(), 'zoom');
-  // Select period on plot: dragging only fills the times after the button is pressed, then goes back to zoom
-  assert(/<button id="remove-pick" class="pick-button" type="button" aria-pressed="false">Select period on plot<\/button>/.test(html));
-  btn('remove-open').onclick(); assert.equal(dragmode(), 'zoom');
-  btn('remove-pick').onclick();
-  assert.equal(btn('remove-pick').attrs['aria-pressed'], 'true'); assert.equal(dragmode(), 'select');
-  assert.equal(btn('remove-pick').textContent, 'Stop selecting on plot');
+  // no Select period button: opening the form turns drag-select on, it stays on while the form is open, and off after confirm or cancel
+  assert(!html.includes('remove-pick') && !html.includes('keep-pick') && !html.includes('Select period on plot') && !html.includes('Stop selecting on plot'));
+  assert.equal(dragmode(), 'zoom');
+  btn('remove-open').onclick(); assert.equal(dragmode(), 'select');
   const pst = JSON.parse(JSON.stringify(app.get('allStamps()')));
   app.get("handlePlotSelected({range:{x:['" + pst[2].replace('T', ' ') + ".5','" + pst[5].replace('T', ' ') + "']}})");
   assert.equal(btn('remove-start').value, pst[2].slice(0, 16)); assert.equal(btn('remove-end').value, pst[5].slice(0, 16));
-  assert.equal(btn('remove-pick').attrs['aria-pressed'], 'false'); assert.equal(dragmode(), 'zoom');
-  assert.equal(btn('remove-form').hidden, false, 'the form stays open so the times can be adjusted');
-  // a drag while not selecting changes nothing
+  assert.equal(dragmode(), 'select', 'still selecting after a drag'); assert.equal(btn('remove-form').hidden, false);
+  // a new drag replaces the selection
   app.get("handlePlotSelected({range:{x:['" + pst[0].replace('T', ' ') + "','" + pst[1].replace('T', ' ') + "']}})");
-  assert.equal(btn('remove-start').value, pst[2].slice(0, 16));
+  assert.equal(btn('remove-start').value, pst[0].slice(0, 16)); assert.equal(btn('remove-end').value, pst[1].slice(0, 16));
   // Cancel turns selecting off
-  btn('remove-pick').onclick(); assert.equal(dragmode(), 'select');
-  btn('remove-cancel').onclick(); assert.equal(dragmode(), 'zoom'); assert.equal(btn('remove-pick').attrs['aria-pressed'], 'false');
+  btn('remove-cancel').onclick(); assert.equal(dragmode(), 'zoom');
+  // a drag while no form is open changes nothing
+  app.get("handlePlotSelected({range:{x:['" + pst[3].replace('T', ' ') + "','" + pst[4].replace('T', ' ') + "']}})");
+  assert.equal(btn('remove-start').value, '');
+  // opening another form or the point mode keeps a single mode: select moves to the new form, point mode turns it off
+  btn('remove-open').onclick(); btn('keep-open').onclick();
+  assert.equal(btn('remove-form').hidden, true); assert.equal(btn('keep-form').hidden, false); assert.equal(dragmode(), 'select');
+  assert.equal(app.get('activePick()'), 'keep');
+  btn('point-open').onclick(); assert.equal(btn('keep-form').hidden, true); assert.equal(dragmode(), 'zoom'); assert.equal(app.get('activePick()'), null);
+  btn('remove-open').onclick(); assert.equal(btn('point-form').hidden, true); assert.equal(dragmode(), 'select');
+  btn('remove-cancel').onclick(); assert.equal(dragmode(), 'zoom');
+  // confirming turns selecting off too
+  btn('remove-open').onclick(); assert.equal(dragmode(), 'select'); btn('remove-add').onclick(); await sleep(20);
+  assert.equal(btn('remove-form').hidden, true); assert.equal(dragmode(), 'zoom');
+  app.get("collectControls($('period-list'),[]).find(c=>c.tagName==='BUTTON')").onclick(); await sleep(20);
+  btn('keep-open').onclick(); assert.equal(dragmode(), 'select'); btn('keep-add').onclick(); await sleep(20);
+  assert.equal(btn('keep-form').hidden, true); assert.equal(dragmode(), 'zoom');
+  app.ids['keep-list'].children[0].children[1].onclick(); await sleep(20);
   // Mark a period as good: same form pattern in green
   assert(!html.includes('id="plot-popup"') && !html.includes('id="period-confirm"') && !html.includes('id="period-undo"') && !html.includes('Remove points'));
-  assert(/<button id="keep-open" type="button">Mark a period as good<\/button>/.test(html) && /Start good <input id="keep-start" type="datetime-local" step="60">/.test(html) && /End good <input id="keep-end" type="datetime-local" step="60">/.test(html) && />Mark this period as good<\/button>/.test(html));
+  assert(/<button id="keep-open" type="button">Mark a period as good<\/button>/.test(html) && /Start good <input id="keep-start" type="datetime-local" step="60">/.test(html) && /End good <input id="keep-end" type="datetime-local" step="60">/.test(html) && />Mark selected period as good<\/button>/.test(html));
   assert.equal(btn('keep-form').hidden, true); assert.equal(btn('keep-open').hidden, false);
   assert.equal(app.ids['kept-block'].hidden, true);
   btn('keep-open').onclick();
@@ -948,7 +961,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['keep-list'].children.length, 1);
   assert.equal(app.ids['keep-list'].children[0].children[0].textContent, 'Jun 28, 2025 10:00 to Jun 28, 2025 12:15');
   assert.equal(dragmode(), 'zoom');
-  // drag-select exists only behind Select period on plot (see the remove-pick checks above)
+  // drag-select exists only while a period form is open (see the checks above)
   assert((html.match(/layout\.dragmode='select'/g) || []).length === 1 && /if \(activePick\(\)\) \{layout\.dragmode='select'/.test(html));
   // restore
   app.ids['keep-list'].children[0].children[1].onclick(); await sleep(20);
