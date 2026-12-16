@@ -378,7 +378,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids['remove-start'].value, ''); assert.equal(app.ids['remove-end'].value, ''); assert.equal(app.ids['remove-form'].hidden, true);
   assert.equal(puts(app).length, 3);
   assert.deepEqual(JSON.parse(JSON.stringify(puts(app)[2].body.removedPeriods)), [{ start: p0, end: p1 }]);
+  // removals that cover every parameter reopen every finalized parameter
+  assert.deepEqual(puts(app)[1].body.reviewedParameters, []); assert.deepEqual(puts(app)[2].body.reviewedParameters, []);
   ok('immediate saves for remove fails and periods');
+  app.get(`readReview(loadedSubmission).reviewedParameters = ${JSON.stringify(FIRST_KEYS)}; buildParameterSelect(); renderReviewed(); setReviewBusy(false);`);
 
   // threshold edit and reset
   const firstKey = keys[0];
@@ -878,7 +881,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), [{ start: rng.min + ':00', end: lastR.slice(0, 16) + ':00' }]);
   assert.equal(app.ids['removed-block'].hidden, false); assert.equal(app.ids['period-list'].children.length, 1);
   // the list entry restores
-  app.ids['period-list'].children[0].children[1].onclick(); await sleep(20);
+  app.get("collectControls($('period-list'),[]).find(c=>c.tagName==='BUTTON')").onclick(); await sleep(20);
   assert.equal(app.ids['removed-block'].hidden, true); assert.deepEqual(JSON.parse(JSON.stringify(puts(app).pop().body.removedPeriods)), []);
   assert.equal(dragmode(), 'zoom');
   // Select period on plot: dragging only fills the times after the button is pressed, then goes back to zoom
@@ -1138,7 +1141,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.deepEqual(puts(a)[0].body.removedPeriods, [{ start: first, end: last }]);
     assert.equal(a.ids['related-block'].hidden, true);
     // Restore brings the row back
-    a.ids['period-list'].children[0].children.find(c => c.tagName === 'BUTTON').onclick(); await sleep(30);
+    a.get("collectControls($('period-list'),[]).find(c=>c.tagName==='BUTTON')").onclick(); await sleep(30);
     assert.equal(a.ids['related-block'].hidden, false);
     // controls are disabled while loading, then restored
     let release; const hold = {}; const inner = makeRoutes(st);
@@ -1167,7 +1170,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const ids = Object.entries(t1.ids);
     const idOf = el => (ids.find(([, e]) => e === el) || [])[0];
     const targets = steps.slice(1).map(st => idOf(st.element));
-    for (const id of ['site-year-row', 'submission-field', 'parameter-field', 'plot-card', 'remove-fails-row', 'period-block', 'notes-field', 'review-actions', 'tour-start']) assert(targets.includes(id), 'tour covers ' + id);
+    for (const id of ['site-year-row', 'submission-field', 'parameter-field', 'plot-card', 'fails-block', 'period-block', 'notes-field', 'review-actions', 'tour-start']) assert(targets.includes(id), 'tour covers ' + id);
     assert(!targets.includes('related-block'), 'hidden related block is skipped');
     assert.equal(store['empa.logger-review.tour.v1'], undefined, 'not marked seen until closed');
     made[0].destroy();

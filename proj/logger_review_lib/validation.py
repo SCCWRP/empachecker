@@ -10,6 +10,9 @@ MAX_PERIODS = 1000
 MAX_NOTES = 20000
 MAX_REVIEWED = 200
 MAX_KEY = 300
+MAX_PERIOD_NOTE = 1000
+MAX_SCOPE = 50
+PARAMETER_NAME = re.compile(r"^[a-z][a-z0-9_]{0,59}$")
 MAX_UNIT = 50
 THRESHOLD_FIELDS = {
     "range": ("fail_min", "suspect_min", "suspect_max", "fail_max"),
@@ -50,7 +53,26 @@ def stamp(value, what):
     return v
 
 
+def parameter_scope(value, name):
+    """None (every parameter) or a non-empty list of parameter names such as "do" or "h2otemp"."""
+    if value is None:
+        return None
+    if not isinstance(value, list) or not value:
+        raise ValidationError(f"{name} must be null (all parameters) or a list of at least one parameter")
+    if len(value) > MAX_SCOPE:
+        raise ValidationError(f"{name} has more than {MAX_SCOPE} parameters")
+    out = []
+    for i, k in enumerate(value):
+        if not isinstance(k, str) or not PARAMETER_NAME.match(k):
+            raise ValidationError(f"{name}[{i}] must be a parameter name such as do or h2otemp")
+        if k not in out:
+            out.append(k)
+    return sorted(out)
+
+
 def periods(value, name):
+    """[{"start", "end"}] plus "parameters" (only when the period is limited to some parameters) and "note" (only
+    when there is one). Both ends are inclusive, so start == end is one reading."""
     if not isinstance(value, list):
         raise ValidationError(f"{name} must be a list")
     if len(value) > MAX_PERIODS:
@@ -62,7 +84,18 @@ def periods(value, name):
         start, end = stamp(p.get("start"), f"{name}[{i}].start"), stamp(p.get("end"), f"{name}[{i}].end")
         if start > end:
             raise ValidationError(f"{name}[{i}] starts after it ends")
-        out.append({"start": start, "end": end})
+        period = {"start": start, "end": end}
+        parameters = parameter_scope(p.get("parameters"), f"{name}[{i}].parameters")
+        if parameters is not None:
+            period["parameters"] = parameters
+        note = p.get("note")
+        if note is not None and not isinstance(note, str):
+            raise ValidationError(f"{name}[{i}].note must be text")
+        if note and note.strip():
+            if len(note) > MAX_PERIOD_NOTE:
+                raise ValidationError(f"{name}[{i}].note is too long")
+            period["note"] = note
+        out.append(period)
     return out
 
 
@@ -122,7 +155,7 @@ def reviewed_parameters(value):
 
 
 def review_body(body):
-    """The draft: notes, removeFails, removedPeriods, keptPeriods, optional reviewedParameters and thresholds."""
+    """The draft: notes, removeFails, optional removeFailsParameters, removedPeriods, keptPeriods, optional reviewedParameters and thresholds."""
     if not isinstance(body, dict):
         raise ValidationError("The request body must be a JSON object")
     missing = [k for k in ("notes", "removeFails", "removedPeriods", "keptPeriods") if k not in body]
@@ -135,6 +168,7 @@ def review_body(body):
     if not isinstance(body["removeFails"], bool):
         raise ValidationError("removeFails must be true or false")
     return {"notes": body["notes"], "removeFails": body["removeFails"],
+            "removeFailsParameters": parameter_scope(body.get("removeFailsParameters"), "removeFailsParameters"),
             "removedPeriods": periods(body["removedPeriods"], "removedPeriods"),
             "keptPeriods": periods(body["keptPeriods"], "keptPeriods"),
             "reviewedParameters": reviewed_parameters(body.get("reviewedParameters")),
@@ -142,9 +176,13 @@ def review_body(body):
 
 
 def decision_body(body):
+    """(decision, note). The note is the reason given with a rejection, or None."""
     if not isinstance(body, dict):
         raise ValidationError("The request body must be a JSON object")
     d = body.get("decision")
     if d not in DECISIONS:
         raise ValidationError("decision must be one of " + ", ".join(DECISIONS))
-    return d
+    note = body.get("note")
+    if note is not None and (not isinstance(note, str) or len(note) > MAX_NOTES):
+        raise ValidationError("note must be text")
+    return d, (note.strip() if isinstance(note, str) and note.strip() else None)

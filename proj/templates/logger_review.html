@@ -21,7 +21,7 @@
   h2 { margin:0; font-size:1.2rem; font-weight:500; }
   header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
   .header-actions { display:flex; gap:6px; }
-  .workspace { position:relative; display:grid; grid-template-columns:320px minmax(0, 1fr) 280px; gap:10px; min-height:0; }
+  .workspace { position:relative; display:grid; grid-template-columns:320px minmax(0, 1fr) 340px; gap:10px; min-height:0; }
   .card { min-height:0; min-width:0; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--card); box-shadow:0 1px 2px rgba(60,64,67,.08),0 1px 3px 1px rgba(60,64,67,.05); }
   .controls { display:flex; flex-direction:column; gap:clamp(10px,2.2vh,22px); overflow-y:auto; }
   .row2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:clamp(8px,1.2vh,12px); min-width:0; }
@@ -116,6 +116,20 @@
   .period-list li button { flex:none; }
   .period-list li.related-item { flex-direction:column; align-items:stretch; padding-bottom:6px; border-bottom:1px solid var(--border); }
   .period-list li.related-item:last-child { padding-bottom:0; border-bottom:0; }
+  .scope { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .scope legend { padding:0; }
+  .scope-list { display:flex; flex-direction:column; gap:2px; max-height:150px; overflow-y:auto; padding:4px 6px; border:1px solid var(--border); border-radius:8px; }
+  .scope-option { flex-direction:row; align-items:center; gap:8px; min-height:28px; color:var(--ink); font-size:.875rem; font-weight:400; cursor:pointer; }
+  .scope-option input { width:16px; height:16px; flex:none; padding:0; accent-color:var(--blue); }
+  .fails-block { display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .period-scroll { max-height:min(38vh,320px); overflow:auto; border:1px solid var(--border); border-radius:8px; }
+  .period-group + .period-group { border-top:1px solid var(--border); }
+  .period-group-title { display:block; padding:6px 8px 2px; }
+  .period-table { width:100%; min-width:430px; border-collapse:collapse; font-size:.8125rem; line-height:1.25; }
+  .period-table th { position:sticky; top:0; z-index:1; padding:4px 6px; background:#f1f3f4; color:var(--ink-light); font-weight:500; text-align:left; }
+  .period-table td { padding:4px 6px; vertical-align:middle; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+  .period-table td input { height:28px; padding:2px 6px; font-size:.8125rem; }
+  .period-table td button { min-height:28px; padding:3px 10px; }
   .related-row { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
   .related-who { display:block; font-weight:500; }
   .account { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
@@ -154,7 +168,7 @@
   .sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
   .drawer-button { display:none; }
   [hidden] { display:none !important; }
-  @media (min-width:901px) and (max-width:1150px) { .workspace { grid-template-columns:280px minmax(0,1fr) 250px; } .card { padding:10px; } button { padding:7px 9px; } }
+  @media (min-width:901px) and (max-width:1150px) { .workspace { grid-template-columns:280px minmax(0,1fr) 300px; } .card { padding:10px; } button { padding:7px 9px; } }
   @media (max-height:650px) {
     body { padding:6px; }
     main,.workspace { gap:6px; }
@@ -200,7 +214,7 @@
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
+      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. In the same form, choose All parameters, or Chosen parameters and tick the ones to remove, when only some probes were affected (a fouled DO probe removes only DO, a sensor out of the water removes all). Removed periods are listed in a table below, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
       <li>Removed from other submissions lists periods you already removed in your other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize whole submission, below the parameter button, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review, or reopening one of its parameters, returns it to Draft and removes its rows from the final table. Changing the thresholds or the unit of a finalized parameter reopens that parameter.</li>
@@ -256,7 +270,17 @@
         </div>
         <label id="unit-field" class="selector-label" for="unit-select" hidden>Unit <select id="unit-select"></select></label>
       </fieldset>
-      <label id="remove-fails-row" class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
+      <div id="fails-block" class="fails-block">
+        <label id="remove-fails-row" class="switch-row" for="remove-fails"><span>Remove failing points</span><input id="remove-fails" class="switch" type="checkbox" role="switch"></label>
+        <fieldset id="fails-scope" class="scope">
+          <legend class="group-label">Remove failing points from</legend>
+          <div class="segmented">
+            <label class="segment"><input id="fails-scope-all" class="sr-only" type="radio" name="fails-scope" value="all" checked><span>All parameters</span></label>
+            <label class="segment"><input id="fails-scope-some" class="sr-only" type="radio" name="fails-scope" value="some"><span>Chosen parameters</span></label>
+          </div>
+          <div id="fails-scope-list" class="scope-list" hidden></div>
+        </fieldset>
+      </div>
       <div id="period-block" class="period-block">
         <span id="periods-label" class="group-label">Periods</span>
         <button id="remove-open" type="button">Remove a period</button>
@@ -265,6 +289,14 @@
             <label class="selector-label" for="remove-start">Start cutting <input id="remove-start" type="datetime-local" step="60"></label>
             <label class="selector-label" for="remove-end">End cutting <input id="remove-end" type="datetime-local" step="60"></label>
           </div>
+          <fieldset id="remove-scope" class="scope">
+            <legend class="group-label">Remove from</legend>
+            <div class="segmented">
+              <label class="segment"><input id="remove-scope-all" class="sr-only" type="radio" name="remove-scope" value="all" checked><span>All parameters</span></label>
+              <label class="segment"><input id="remove-scope-some" class="sr-only" type="radio" name="remove-scope" value="some"><span>Chosen parameters</span></label>
+            </div>
+            <div id="remove-scope-list" class="scope-list" hidden></div>
+          </fieldset>
           <button id="remove-pick" class="pick-button" type="button" aria-pressed="false">Select period on plot</button>
           <div class="period-buttons">
             <button id="remove-add" type="button">Remove this period</button>
@@ -291,8 +323,8 @@
         <ul id="related-list" class="period-list" aria-labelledby="related-heading"></ul>
       </div>
       <div id="removed-block" class="period-list-block" hidden>
-        <span id="removed-heading" class="group-label">Removed</span>
-        <ul id="period-list" class="period-list" aria-labelledby="removed-heading"></ul>
+        <span id="removed-heading" class="group-label">Removed periods</span>
+        <div id="removed-scroll" class="period-scroll" tabindex="0" role="region" aria-labelledby="removed-heading"><div id="period-list" class="period-groups"></div></div>
       </div>
       <div id="kept-block" class="period-list-block" hidden>
         <span id="kept-heading" class="group-label">Marked as good</span>
@@ -353,7 +385,7 @@ const unitFor = id => units[seriesKey(id)] || seriesById(id).unit;
 function thresholdsFor(id) {
   const key=seriesKey(id); return thresholds[key]||(thresholds[key]=clone(currentSubmission().series[id].defaults));
 }
-const emptyReview = () => ({notes:'', removeFails:false, removedPeriods:[], keptPeriods:[], reviewedParameters:[], status:'draft', exists:false, decidedAt:null, updatedAt:null});
+const emptyReview = () => ({notes:'', removeFails:false, removeFailsParameters:null, periodScopeSupported:true, removedPeriods:[], keptPeriods:[], reviewedParameters:[], status:'draft', exists:false, decidedAt:null, updatedAt:null});
 const NOTES_DELAY = 600;
 const fullStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v||'') ? v+':00' : (v||'');
 const validStamp = v => /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(fullStamp(v));
@@ -362,7 +394,18 @@ const PERIODS = {
   keep:{pre:'keep',block:'kept-block',list:'keep-list',prop:'keptPeriods',line:'#188038',fill:'rgba(24,128,56,.10)',none:'This submission has no readings to mark.'}
 };
 const periodIds = kind => ['start','end'].map(x=>PERIODS[kind].pre+'-'+x);
-const cleanPeriods = list => Array.isArray(list)?list.filter(p=>p&&validStamp(p.start)&&validStamp(p.end)).map(p=>({start:fullStamp(p.start),end:fullStamp(p.end)})):[];
+// A scope is null (every parameter) or a list of parameter names such as "do".
+const cleanScope = v => Array.isArray(v)&&v.some(k=>typeof k==='string')?v.filter(k=>typeof k==='string'):null;
+const cleanPeriods = list => Array.isArray(list)?list.filter(p=>p&&validStamp(p.start)&&validStamp(p.end)).map(p=>{
+  const out={start:fullStamp(p.start),end:fullStamp(p.end)}, scope=cleanScope(p.parameters);
+  if (scope) out.parameters=scope;
+  if (typeof p.note==='string'&&p.note.trim()) out.note=p.note;
+  return out;
+}):[];
+const appliesTo = (scope,parameter) => !scope||!scope.length||scope.includes(parameter);
+// The periods that apply to one parameter, the same rule as removal.for_parameter on the server.
+const forParam = (list,parameter) => list.filter(p=>appliesTo(p.parameters,parameter));
+const insidePeriod = (list,t) => list.some(p=>t>=p.start&&t<=p.end);
 function message(id,text,error=false) {
   const box=$(id); box.replaceChildren(); box.textContent=text; box.hidden=!text; box.classList.toggle('error',error);
 }
@@ -418,7 +461,8 @@ function reviewStatusText(review) {
   return (review.status==='needs_another_qa'?'Submission finalized. Needs another QA. ':'Submission finalized. ') + date + ' PT';
 }
 function fromServer(r) {
-  return {notes:r.notes||'', removeFails:r.removeFails===true, removedPeriods:cleanPeriods(r.removedPeriods), keptPeriods:cleanPeriods(r.keptPeriods),
+  return {notes:r.notes||'', removeFails:r.removeFails===true, removeFailsParameters:cleanScope(r.removeFailsParameters), periodScopeSupported:r.periodScopeSupported!==false,
+    removedPeriods:cleanPeriods(r.removedPeriods), keptPeriods:cleanPeriods(r.keptPeriods),
     reviewedParameters:Array.isArray(r.reviewedParameters)?r.reviewedParameters.filter(k=>typeof k==='string'):[],
     status:r.status, exists:!!r.exists, decidedAt:r.decidedAt||null, updatedAt:r.updatedDate||null, thresholds:r.thresholds||null};
 }
@@ -463,7 +507,7 @@ function sendDraft(id) {
   review._inflight=(review._inflight||0)+1; delete review._error;
   if (loadedSubmission===id) showReview(review);
   const run=()=>{
-    const body={notes:review.notes,removeFails:review.removeFails,removedPeriods:review.removedPeriods,keptPeriods:review.keptPeriods,reviewedParameters:review.reviewedParameters||[],thresholds:collectThresholds(id)};
+    const body={notes:review.notes,removeFails:review.removeFails,removeFailsParameters:review.removeFailsParameters||null,removedPeriods:review.removedPeriods,keptPeriods:review.keptPeriods,reviewedParameters:review.reviewedParameters||[],thresholds:collectThresholds(id)};
     return api('PUT','/submissions/'+id+'/review',body).then(data=>{
       review.exists=true; review.updatedAt=data.review.updatedDate||null;
       if (!saveTimers[id]) { review.status=data.review.status; review.decidedAt=null; }
@@ -509,11 +553,22 @@ function saveThresholds(immediate) {
   reopenSelected();
   scheduleSave(loadedSubmission,immediate?0:NOTES_DELAY);
 }
-function saveRemoval(change) {
+// A removal, good period or remove-failing-points change reopens the finalized parameters it can affect: every finalized
+// parameter when it covers all parameters (reopenScope null), only the listed ones when it is limited to some. Editing a
+// period note passes no reopenScope and reopens nothing.
+function reopenParameters(scope) {
+  const id=loadedSubmission, review=id?readReview(id):null, sub=id&&D.submissions[id];
+  if (!review||!sub||!(review.reviewedParameters||[]).length) return;
+  const before=review.reviewedParameters;
+  review.reviewedParameters=before.filter(k=>{ const s=sub.series[k]; return !s||!appliesTo(scope,s.parameter); });
+  if (review.reviewedParameters.length!==before.length) { buildParameterSelect(); renderReviewed(); setReviewBusy(false); }
+}
+function saveRemoval(change,reopenScope) {
   if (!loadedSubmission) return;
   const review=readReview(loadedSubmission);
   review.removedPeriods=review.removedPeriods||[];review.keptPeriods=review.keptPeriods||[];
   change(review);
+  if (reopenScope!==undefined) reopenParameters(reopenScope);
   scheduleSave(loadedSubmission,0);
 }
 function stampText(v) {
@@ -562,6 +617,7 @@ function hidePeriodForm(kind,redraw=true) {
   $(pre+'-form').hidden=true; $(pre+'-open').hidden=false;
   if (pickKind===kind) {pickKind=null; renderPick();}
   for (const id of periodIds(kind)) $(id).value='';
+  if (kind==='remove') resetRemoveScope();
   message(pre+'-message','');
   if (wasOpen&&redraw) draw();
 }
@@ -571,6 +627,7 @@ function openPeriodForm(kind) {
   for (const other of Object.keys(PERIODS)) if (other!==kind) hidePeriodForm(other,false);
   const pre=PERIODS[kind].pre;
   setPeriodRange(); message(pre+'-message','');
+  if (kind==='remove') resetRemoveScope();
   $(pre+'-start').value=r.min; $(pre+'-end').value=r.max;
   $(pre+'-form').hidden=false; $(pre+'-open').hidden=true;
   draw();
@@ -585,9 +642,12 @@ function addPeriod(kind) {
   else if (a>b) problem='The start cannot be after the end.';
   else if (!r) problem=cfg.none;
   else if (a<fullStamp(r.min)||b>fullStamp(r.max)||a>fullStamp(r.max)||b<fullStamp(r.min)) problem='Times must be within '+stampText(r.min)+' and '+stampText(r.max)+'.';
+  const scope=kind==='remove'?readRemoveScope():null;
+  if (!problem&&kind==='remove'&&scope&&!scope.length) problem='Choose at least one parameter.';
   message(pre+'-message',problem,!!problem);
   if (problem) return;
-  saveRemoval(r=>{r[cfg.prop].push({start:a,end:b});});
+  const period={start:a,end:b}; if (scope) period.parameters=scope;
+  saveRemoval(r=>{r[cfg.prop].push(period);},scope);
   hidePeriodForm(kind,false);
   renderRemoval();draw();
 }
@@ -634,17 +694,64 @@ function handlePlotDoubleClick() {
     return plotDiv?Plotly.relayout(plotDiv,update):undefined;
   });
 }
+const el = (tag,props,...kids) => {
+  const node=document.createElement(tag);
+  for (const [k,v] of Object.entries(props||{})) { if (k==='text') node.textContent=v; else if (k==='class') node.className=v; else if (k.startsWith('on')||k==='value'||k==='type'||k==='checked') node[k]=v; else node.setAttribute(k,v); }
+  for (const kid of kids) node.appendChild(kid);
+  return node;
+};
+// The parameters of the open submission as [name, label], one per parameter.
+function parameterChoices(id) {
+  const seen=new Map(), sub=D.submissions[id];
+  for (const s of Object.values(sub?sub.series:{})) if (!seen.has(s.parameter)) seen.set(s.parameter,s.label);
+  return [...seen];
+}
+function scopeText(id,scope) {
+  if (!scope||!scope.length) return 'All parameters';
+  const labels=new Map(parameterChoices(id));
+  return scope.map(k=>labels.get(k)||k).join(', ');
+}
+function periodText(id,period) {
+  const when=period.start===period.end?stampText(period.start):stampText(period.start)+' to '+stampText(period.end);
+  return period.parameters&&period.parameters.length?when+', '+scopeText(id,period.parameters):when;
+}
+// Removed periods as a table in its own scroll area, in two groups: removed for all parameters and removed for
+// selected parameters. Every row holds its own note and its own Restore button.
+function renderRemovedTable(id,review) {
+  const entries=review.removedPeriods, box=$('period-list');
+  box.replaceChildren();
+  $('removed-block').hidden=!entries.length;
+  const groups=[['Removed for all parameters',entries.filter(p=>!(p.parameters&&p.parameters.length))],
+                ['Removed for selected parameters',entries.filter(p=>p.parameters&&p.parameters.length)]];
+  for (const [title,list] of groups) {
+    if (!list.length) continue;
+    const head=el('tr',{},...['Start','End','Parameters','Note','Action'].map(t=>el('th',{scope:'col',text:t}))), rows=el('tbody');
+    for (const period of list.slice().sort((a,b)=>a.start<b.start?-1:a.start>b.start?1:a.end<b.end?-1:a.end>b.end?1:0)) {
+      const when=periodText(id,{start:period.start,end:period.end});
+      const note=el('input',{type:'text',maxlength:'1000','aria-label':'Note for removal '+when});
+      note.value=period.note||'';
+      note.oninput=()=>{ if (note.value.trim()) period.note=note.value; else delete period.note; scheduleSave(id,NOTES_DELAY); };
+      const restore=el('button',{type:'button',text:'Restore','aria-label':'Restore '+when});
+      restore.onclick=()=>{ saveRemoval(r=>{ r.removedPeriods.splice(r.removedPeriods.indexOf(period),1); },period.parameters||null); renderRemoval(); draw(); };
+      rows.appendChild(el('tr',{},el('td',{text:stampText(period.start)}),el('td',{text:stampText(period.end)}),
+        el('td',{text:scopeText(id,period.parameters)}),el('td',{},note),el('td',{},restore)));
+    }
+    const table=el('table',{class:'period-table','aria-label':title},el('thead',{},head),rows);
+    box.appendChild(el('div',{class:'period-group'},el('span',{class:'group-label period-group-title',text:title+' ('+list.length+')'}),table));
+  }
+}
 function renderPeriods(kind) {
   const cfg=PERIODS[kind],id=$('submission').value,review=readReview(id);
+  if (kind==='remove') { renderRemovedTable(id,review); return; }
   const entries=review[cfg.prop];
   $(cfg.block).hidden=!entries.length;
   const list=$(cfg.list); list.replaceChildren();
-  for (const [index,period] of entries.entries()) {
+  for (const period of entries) {
     const item=document.createElement('li'),text=document.createElement('span');
-    text.textContent=stampText(period.start)+' to '+stampText(period.end);
+    text.textContent=periodText(id,period);
     const restore=document.createElement('button'); restore.type='button'; restore.textContent='Restore';
     restore.setAttribute('aria-label','Restore '+text.textContent);
-    restore.onclick=()=>{saveRemoval(r=>{r[cfg.prop].splice(index,1);});renderRemoval();draw();};
+    restore.onclick=()=>{saveRemoval(r=>{r[cfg.prop].splice(r[cfg.prop].indexOf(period),1);},period.parameters||null);renderRemoval();draw();};
     item.appendChild(text); item.appendChild(restore); list.appendChild(item);
   }
 }
@@ -657,8 +764,18 @@ function relatedPeriod(item) {
   const start=item.start>stamps[0]?item.start:stamps[0], end=item.end<stamps[stamps.length-1]?item.end:stamps[stamps.length-1];
   return start<=end?{start,end}:null;
 }
-// A period is covered when an identical or containing removal already exists here.
-const relatedCovered = (item,review) => { const c=relatedPeriod(item); return !c||review.removedPeriods.some(p=>p.start<=c.start&&p.end>=c.end); };
+// The parameters of another submission's removal that this submission also has: null for every parameter, a list for some,
+// [] when none of them is here (nothing to remove).
+function relatedScope(item) {
+  const scope=cleanScope(item.parameters); if (!scope) return null;
+  const here=new Set(parameterChoices($('submission').value).map(([k])=>k));
+  return scope.filter(k=>here.has(k));
+}
+// A period is covered when an identical or containing removal that includes its parameters already exists here.
+const relatedCovered = (item,review) => {
+  const c=relatedPeriod(item), scope=relatedScope(item); if (!c||(scope&&!scope.length)) return true;
+  return review.removedPeriods.some(p=>p.start<=c.start&&p.end>=c.end&&(!p.parameters||!p.parameters.length||(scope&&scope.every(k=>p.parameters.includes(k)))));
+};
 function renderRelated() {
   const id=$('submission').value, review=readReview(id), list=$('related-list');
   const items=(relatedCache[id]||[]).filter(it=>!relatedCovered(it,review));
@@ -668,7 +785,7 @@ function renderRelated() {
     const li=document.createElement('li'), row=document.createElement('div'), text=document.createElement('span'), who=document.createElement('span'), when=document.createElement('span');
     li.className='related-item'; row.className='related-row'; who.className='related-who';
     who.textContent='Submission '+item.submissionId+', '+[item.sensorType,item.station?'station '+item.station:''].filter(Boolean).join(', ');
-    when.textContent=stampText(item.start)+' to '+stampText(item.end);
+    when.textContent=stampText(item.start)+' to '+stampText(item.end)+(cleanScope(item.parameters)?', '+scopeText($('submission').value,cleanScope(item.parameters)):'');
     text.appendChild(who); text.appendChild(when); row.appendChild(text);
     const asking=relatedAsk&&relatedAsk.item===item;
     if (!asking) {
@@ -679,10 +796,10 @@ function renderRelated() {
     } else {
       li.appendChild(row);
       const c=relatedPeriod(item), q=document.createElement('span'), buttons=document.createElement('div'), yes=document.createElement('button'), no=document.createElement('button');
-      q.textContent='Remove '+stampText(c.start)+' to '+stampText(c.end)+' here?';
+      q.textContent='Remove '+stampText(c.start)+' to '+stampText(c.end)+(relatedScope(item)?' ('+scopeText(id,relatedScope(item))+')':'')+' here?';
       buttons.className='period-buttons';
       yes.type='button'; yes.textContent='Confirm'; no.type='button'; no.textContent='Cancel';
-      yes.onclick=()=>{ if (loading||loadedSubmission!==id) return; relatedAsk=null; saveRemoval(r=>{r.removedPeriods.push({start:c.start,end:c.end});}); renderRemoval(); draw(); };
+      yes.onclick=()=>{ if (loading||loadedSubmission!==id) return; relatedAsk=null; const scope=relatedScope(item), period={start:c.start,end:c.end}; if (scope) period.parameters=scope; saveRemoval(r=>{r.removedPeriods.push(period);},scope); renderRemoval(); draw(); };
       no.onclick=()=>{ relatedAsk=null; renderRelated(); draw(); };
       buttons.appendChild(yes); buttons.appendChild(no); li.appendChild(q); li.appendChild(buttons);
     }
@@ -691,7 +808,50 @@ function renderRelated() {
 }
 function renderRemoval() {
   $('remove-fails').checked=!!readReview($('submission').value).removeFails;
+  renderFailsScope(); renderRemoveScopeAvailability();
   renderPeriods('remove'); renderPeriods('keep'); renderRelated();
+}
+// ---- parameter scope: All parameters or Chosen parameters, for Remove a period and for Remove failing points
+const SCOPE_IDS = {remove:'remove-scope', fails:'fails-scope'};
+function scopeParts(kind) { const pre=SCOPE_IDS[kind]; return {all:$(pre+'-all'),some:$(pre+'-some'),list:$(pre+'-list')}; }
+function scopeBoxes(kind) { return collectControls(scopeParts(kind).list,[]); }
+// Show the chosen-parameters list for scope (null = all parameters, else the checked names). onChange runs after a reviewer changes it.
+function showScope(kind,scope,onChange) {
+  const id=$('submission').value, parts=scopeParts(kind), some=!!scope;
+  parts.all.checked=!some; parts.some.checked=some; parts.list.hidden=!some; parts.list.replaceChildren();
+  if (!some||!D.submissions[id]) return;
+  for (const [name,label] of parameterChoices(id)) {
+    const box=el('input',{type:'checkbox',value:name}); box.checked=scope.includes(name);
+    box.onchange=()=>onChange(box);
+    parts.list.appendChild(el('label',{class:'scope-option'},box,el('span',{text:label})));
+  }
+}
+// The parameter under review as a one-parameter scope, the starting choice when Chosen parameters is picked.
+function reviewedScope() { const s=reviewedKey()&&seriesById(reviewedKey()); return [s?s.parameter:parameterChoices($('submission').value).map(([k])=>k)[0]].filter(Boolean); }
+function renderRemoveScopeAvailability() {
+  const ok=!loadedSubmission||readReview(loadedSubmission).periodScopeSupported!==false;
+  for (const kind of Object.keys(SCOPE_IDS)) { const parts=scopeParts(kind); parts.some.disabled=!ok; parts.some.setAttribute('title',ok?'':'Choosing parameters needs a database update first.'); }
+}
+function resetRemoveScope() { showScope('remove',null); }
+function readRemoveScope() {
+  const parts=scopeParts('remove');
+  return parts.some.checked?scopeBoxes('remove').filter(b=>b.checked).map(b=>b.value):null;
+}
+function renderFailsScope() {
+  const id=$('submission').value; if (!D.submissions[id]) { showScope('fails',null); return; }
+  showScope('fails',readReview(id).removeFailsParameters||null,failsBoxChanged);
+}
+function setFailsScope(scope) {
+  const before=readReview(loadedSubmission).removeFailsParameters||null;
+  saveRemoval(r=>{r.removeFailsParameters=scope;},readReview(loadedSubmission).removeFails?mergeScopes(before,scope):undefined);
+  renderFailsScope(); draw();
+}
+// The parameters a change from scope a to scope b touches: everything when either one covers all parameters.
+const mergeScopes = (a,b) => !a||!b?null:[...new Set([...a,...b])];
+function failsBoxChanged() {
+  let picked=scopeBoxes('fails').filter(b=>b.checked).map(b=>b.value);
+  if (!picked.length) picked=reviewedScope();   // at least one parameter stays chosen
+  setFailsScope(picked);
 }
 async function finalize(status) {
   const id=loadedSubmission;
@@ -704,7 +864,7 @@ async function finalize(status) {
     if (review._error) { message('review-message',reviewStatus(review),true); return; }
     const data=await api('POST','/submissions/'+id+'/decision',{decision:status});
     Object.assign(review,fromServer(data.review)); delete review._error;
-    if (loadedSubmission===id) showReview(review);
+    if (loadedSubmission===id) { showReview(review); renderRemoval(); }
   } catch (err) {
     if (loadedSubmission===id) message('review-message',err.message,true);
   } finally { setReviewBusy(false); }
@@ -1006,8 +1166,8 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
-const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list'];
+const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list','fails-scope-list','remove-scope-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
     if (/^(INPUT|SELECT|BUTTON|TEXTAREA)$/.test(child.tagName)) out.push(child); else collectControls(child,out);
@@ -1164,8 +1324,10 @@ function plotSpec(entries) {
   const inside=(list,t)=>list.some(p=>t>=p.start&&t<=p.end);
   const computed=entries.map(([id,s])=>{
     const flags=QC.run({...s,x:Float64Array.from(s.x,v=>v===null?NaN:v)},thresholdsFor(id));flags.any=QC.worst(flags);
-    const kept=s.timestamps.map(t=>inside(review.keptPeriods,t));
-    const removed=Array.from(s.timestamps,(t,i)=>inside(review.removedPeriods,t)||(review.removeFails&&flags.any[i]===4&&!kept[i]));
+    const keptHere=forParam(review.keptPeriods,s.parameter), removedHere=forParam(review.removedPeriods,s.parameter);
+    const failsHere=review.removeFails&&appliesTo(review.removeFailsParameters,s.parameter);
+    const kept=s.timestamps.map(t=>inside(keptHere,t));
+    const removed=Array.from(s.timestamps,(t,i)=>inside(removedHere,t)||(failsHere&&flags.any[i]===4&&!kept[i]));
     const values={};
     s.timestamps.forEach((t,i)=>{if(!removed[i]&&s.x[i]!==null&&s.x[i]!==undefined)values[t]=s.x[i];});
     return {flags,kept,removed,values};
@@ -1281,7 +1443,11 @@ for(const event of ['click','focusin']) document.addEventListener(event,e=>{
 });
 $('notes').oninput=saveNotes;
 setReviewBusy(true);
-$('remove-fails').onchange=()=>{const on=$('remove-fails').checked;saveRemoval(r=>{r.removeFails=on;});draw();};
+$('remove-fails').onchange=()=>{const on=$('remove-fails').checked;saveRemoval(r=>{r.removeFails=on;},readReview(loadedSubmission).removeFailsParameters||null);draw();};
+$('fails-scope-all').onchange=()=>{ if ($('fails-scope-all').checked&&loadedSubmission) setFailsScope(null); };
+$('fails-scope-some').onchange=()=>{ if ($('fails-scope-some').checked&&loadedSubmission) setFailsScope(reviewedScope()); };
+$('remove-scope-all').onchange=()=>{ if ($('remove-scope-all').checked) { showScope('remove',null); draw(); } };
+$('remove-scope-some').onchange=()=>{ if ($('remove-scope-some').checked) { showScope('remove',reviewedScope(),()=>{}); draw(); } };
 for (const kind of Object.keys(PERIODS)) {
   const pre=PERIODS[kind].pre;
   $(pre+'-open').onclick=()=>openPeriodForm(kind);
@@ -1315,9 +1481,10 @@ const TOUR_STEPS=[
   {id:'plot-card',area:'plot',title:'The plot',text:'Drag to zoom and double-click to reset. Hover a point to see its time, value and flags.'},
   {id:'parameter-picker',area:'plot',title:'Plot parameters',text:'Add other parameters from this submission to compare them on the same time axis. Only the parameter under review is tested.'},
   {id:'unit-question',area:'review',title:'Check the unit',text:'If the failures look like a unit mistake, answer Yes and pick the correct unit. This only records the request. Finalizing the parameter sends the data manager the fix for the raw data.'},
-  {id:'remove-fails-row',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test.'},
-  {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Mark a period as good works the same way.'},
+  {id:'fails-block',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test. Pick Chosen parameters to limit it to some parameters, for example when only one probe is bad.'},
+  {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Choose All parameters, or Chosen parameters when only some probes were affected. Mark a period as good works the same way.'},
   {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods you removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
+  {id:'removed-block',area:'review',title:'Removed periods',text:'Every removed period is listed here, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings the period back.'},
   {id:'notes-field',area:'review',title:'Notes',text:'Notes save as you type.'},
   {id:'review-actions',area:'review',title:'Finalize',text:'The first button finalizes only the parameter under review, for example Finalize Depth, and then reads Reopen Depth if you need to change it. Once every parameter is finalized, Finalize whole submission saves the reviewed data.'},
   {id:'tour-start',area:'controls',title:'Replay the tour',text:'Click Take the tour to see this again.'}

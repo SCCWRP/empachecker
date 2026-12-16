@@ -20,7 +20,7 @@ def test_returns_overlapping_removals_of_other_submissions_at_the_same_estuary(s
     assert r.status_code == 200
     assert r.get_json() == {"items": [{"submissionId": PAJ_OTHER, "sensorType": "troll", "station": raw[PAJ_OTHER][0]["stationno"],
                                        "start": "2025-06-28T00:00:00", "end": "2025-06-28T06:00:00",
-                                       "status": "finalized", "reviewer": "janw@sccwrp.org"}]}
+                                       "parameters": None, "status": "finalized", "reviewer": "janw@sccwrp.org"}]}
 
 
 def test_only_the_same_siteid(store):

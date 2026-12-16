@@ -133,7 +133,8 @@ class FakeStore:
             for p in rv["removedPeriods"]:
                 if p["start"] <= hi and p["end"] >= lo:
                     out.append({"submissionId": other, "sensorType": first.get("sensortype"), "station": first.get("stationno"),
-                                "start": p["start"], "end": p["end"], "status": rv["status"], "reviewer": rv.get("reviewerEmail")})
+                                "start": p["start"], "end": p["end"], "parameters": p.get("parameters"),
+                                "status": rv["status"], "reviewer": rv.get("reviewerEmail")})
         return sorted(out, key=lambda i: (i["start"], i["end"], i["submissionId"]))
 
     def get_review(self, sid, reviewer=DEFAULT_REVIEWER):
@@ -145,6 +146,7 @@ class FakeStore:
         stamp = lambda v: v.isoformat() if isinstance(v, datetime) else v
         self.reviews[(sid, user)] = {
             "status": fields["status"], "notes": review["notes"], "removeFails": review["removeFails"],
+            "removeFailsParameters": copy.deepcopy(review.get("removeFailsParameters")),
             "thresholds": copy.deepcopy(review["thresholds"]),
             "reviewedParameters": list(review.get("reviewedParameters") or []),
             "removedPeriods": copy.deepcopy(review["removedPeriods"]), "keptPeriods": copy.deepcopy(review["keptPeriods"]),

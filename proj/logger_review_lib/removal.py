@@ -4,7 +4,10 @@ Rules (same as the review page):
   A reading is removed when its timestamp lies inside a removal period (inclusive at both
   ends, compared as recorded wall-clock text), or when remove-fails is on and its overall
   automatic flag is Fail, unless it lies inside a good period. A removal period beats a
-  good period. Periods apply to every parameter and sensor of the submission.
+  good period. A period applies to every parameter of the submission unless it carries a
+  "parameters" list, and then only to those parameters (a fouled DO probe removes only DO). The
+  remove-fails switch has the same choice (remove_fails_parameters). A one-reading period has
+  start == end.
 Only real readings are removed. A missing reading (null or -88) has no value to remove and is
 copied as is.
 """
@@ -24,6 +27,11 @@ def inside(periods, t):
     return any(p["start"] <= t <= p["end"] for p in periods)
 
 
+def for_parameter(periods, parameter):
+    """The periods that apply to one parameter: every unscoped period and those that list it."""
+    return [p for p in periods if not p.get("parameters") or parameter in p["parameters"]]
+
+
 def removal_flags(timestamps, any_flags, remove_fails, removed_periods, kept_periods):
     """List of bool per reading, the page rule: removed[i] in submission_review_template.html."""
     out = []
@@ -33,11 +41,13 @@ def removal_flags(timestamps, any_flags, remove_fails, removed_periods, kept_per
     return out
 
 
-def removed_readings(raw_rows, thresholds, remove_fails, removed_periods, kept_periods, cfg=None, sites=None):
+def removed_readings(raw_rows, thresholds, remove_fails, removed_periods, kept_periods, cfg=None, sites=None,
+                     remove_fails_parameters=None):
     """Set of (objectid, parameter) for every removed reading.
 
     thresholds: saved {series key: threshold block} or None. A series with no saved block uses
-    its defaults. A saved unit is only a request for the data manager and is ignored."""
+    its defaults. A saved unit is only a request for the data manager and is ignored.
+    remove_fails_parameters: None (the switch covers every parameter) or the parameter names it covers."""
     cfg = cfg if cfg is not None else sr.load_defaults()
     thresholds = thresholds or {}
     rows = sr.normalize_rows(raw_rows)
@@ -46,7 +56,9 @@ def removed_readings(raw_rows, thresholds, remove_fails, removed_periods, kept_p
         th = sr.effective_thresholds(s, thresholds.get(s.key), cfg)
         flags = sr.run_flags(s, th)
         stamps = [r["samplecollectiontimestamp"] for r in s.rows]
-        gone = removal_flags(stamps, flags["any"], remove_fails, removed_periods, kept_periods)
+        fails_here = bool(remove_fails) and (not remove_fails_parameters or s.parameter in remove_fails_parameters)
+        gone = removal_flags(stamps, flags["any"], fails_here, for_parameter(removed_periods, s.parameter),
+                             for_parameter(kept_periods, s.parameter))
         for r, g, v in zip(s.rows, gone, s.x):
             if g and v == v:  # v is NaN for a missing reading
                 removed.add((r["objectid"], s.parameter))

@@ -7,7 +7,7 @@ const kase = JSON.parse(fs.readFileSync(casePath, 'utf8'));
 const payload = JSON.parse(fs.readFileSync(path.join(dir, 'payload_' + sid + '.json'), 'utf8'));
 const routes = (method, url) => {
   if (url.startsWith('/logger-review/api/submissions?')) return { status: 200, json: { total: 1, items: [{ submissionId: sid, siteId: 'S1', years: [2024], status: 'draft', statusLabel: 'Draft' }] } };
-  return { status: 200, json: { submission: payload, review: { exists: true, status: 'draft', notes: '', removeFails: kase.removeFails, removedPeriods: kase.removedPeriods, keptPeriods: kase.keptPeriods, thresholds: kase.thresholds } } };
+  return { status: 200, json: { submission: payload, review: { exists: true, status: 'draft', notes: '', removeFails: kase.removeFails, removeFailsParameters: kase.removeFailsParameters || null, removedPeriods: kase.removedPeriods, keptPeriods: kase.keptPeriods, thresholds: kase.thresholds } } };
 };
 (async () => {
   const app = boot(routes); await sleep(50);

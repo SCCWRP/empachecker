@@ -42,6 +42,10 @@ _column = {"present": None}
 # keys exist, the store falls back to the old statements keyed by submissionid alone, so reviewers share
 # one record per submission, as before. None = not known yet, True = column works, False = missing.
 _owner = {"present": None}
+# Same idea for the parameter scope columns (database-admin/db/empa/logger-review-period-parameters/): parameters and
+# note on the period table, remove_fails_parameters on the review table. Until they exist every period applies to all
+# parameters and period notes and the remove-fails scope are not stored. None = not known yet, True = works, False = missing.
+_scope = {"present": None}
 
 
 def reviewed_column_missing():
@@ -54,29 +58,37 @@ def owner_scope_missing():
     return _owner["present"] is False
 
 
+def scope_columns_missing():
+    """True once an undefined-column error showed that the parameter scope columns do not exist yet."""
+    return _scope["present"] is False
+
+
 def reset_column_state():
     _column["present"] = None
     _owner["present"] = None
+    _scope["present"] = None
 
 
 SQL_UPSERT_REVIEW = f"""
-INSERT INTO {REVIEW} (submissionid, owner_email, status, notes, remove_fails, thresholds, reviewed_parameters,
+INSERT INTO {REVIEW} (submissionid, owner_email, status, notes, remove_fails, remove_fails_parameters, thresholds, reviewed_parameters,
                       reviewer_email, reviewed_date, second_reviewer_email, second_reviewed_date,
                       finalized_date, created_user, last_edited_user, last_edited_date)
-VALUES (:sid, :owner, :status, :notes, :remove_fails, CAST(:thresholds AS jsonb), CAST(:reviewed_parameters AS jsonb),
+VALUES (:sid, :owner, :status, :notes, :remove_fails, CAST(:remove_fails_parameters AS jsonb), CAST(:thresholds AS jsonb), CAST(:reviewed_parameters AS jsonb),
         :reviewer_email, CAST(:reviewed_date AS timestamptz), :second_reviewer_email,
         CAST(:second_reviewed_date AS timestamptz), CAST(:finalized_date AS timestamptz), :user, :user, now())
 ON CONFLICT (submissionid, owner_email) DO UPDATE SET
     status = EXCLUDED.status, notes = EXCLUDED.notes, remove_fails = EXCLUDED.remove_fails,
-    thresholds = EXCLUDED.thresholds, reviewed_parameters = EXCLUDED.reviewed_parameters, reviewer_email = EXCLUDED.reviewer_email,
+    remove_fails_parameters = EXCLUDED.remove_fails_parameters, thresholds = EXCLUDED.thresholds, reviewed_parameters = EXCLUDED.reviewed_parameters, reviewer_email = EXCLUDED.reviewer_email,
     reviewed_date = EXCLUDED.reviewed_date, second_reviewer_email = EXCLUDED.second_reviewer_email,
     second_reviewed_date = EXCLUDED.second_reviewed_date, finalized_date = EXCLUDED.finalized_date,
     last_edited_user = EXCLUDED.last_edited_user, last_edited_date = now()
 """
-# Same statement without reviewed_parameters, used while that column is missing in the database.
-SQL_UPSERT_REVIEW_LEGACY = SQL_UPSERT_REVIEW.replace(" reviewed_parameters,", "", 1) \
-    .replace(" CAST(:reviewed_parameters AS jsonb),", "", 1) \
-    .replace(" reviewed_parameters = EXCLUDED.reviewed_parameters,", "", 1)
+
+
+def _without_reviewed(sql):
+    """The statement without reviewed_parameters, used while that column is missing in the database."""
+    return sql.replace(" reviewed_parameters,", "", 1).replace(" CAST(:reviewed_parameters AS jsonb),", "", 1) \
+        .replace(" reviewed_parameters = EXCLUDED.reviewed_parameters,", "", 1)
 
 
 def _without_owner(sql):
@@ -85,18 +97,49 @@ def _without_owner(sql):
         .replace("ON CONFLICT (submissionid, owner_email)", "ON CONFLICT (submissionid)", 1)
 
 
+def _without_scope(sql):
+    """The statement without the parameter scope columns, used while they are missing in the database."""
+    return sql.replace(" remove_fails_parameters,", "", 1).replace(" CAST(:remove_fails_parameters AS jsonb),", "", 1) \
+        .replace(" remove_fails_parameters = EXCLUDED.remove_fails_parameters,", "", 1) \
+        .replace(" parameters, note,", "", 1).replace(" CAST(:parameters AS jsonb), :note,", "", 1) \
+        .replace(", remove_fails_parameters", "", 1).replace(", parameters, note", "", 1) \
+        .replace(", p.parameters", "", 1).replace(", hits.parameters", "", 1)
+
+
+def _read_without_owner(sql):
+    return sql.replace(" AND owner_email = :owner", "", 1).replace(" AND p.owner_email = :owner", "", 1) \
+        .replace(" AND rv.owner_email = :owner", "", 1)
+
+
+def _variants(sql, no_owner=_without_owner):
+    """{(with reviewed_parameters, with owner_email, with scope columns): statement} for one full statement."""
+    out = {}
+    for reviewed in (True, False):
+        for owner in (True, False):
+            for scope in (True, False):
+                v = sql
+                v = v if reviewed else _without_reviewed(v)
+                v = v if owner else no_owner(v)
+                v = v if scope else _without_scope(v)
+                out[(reviewed, owner, scope)] = v
+    return out
+
+
+SQL_UPSERT_REVIEW_LEGACY = _without_reviewed(SQL_UPSERT_REVIEW)
 SQL_UPSERT_REVIEW_UNOWNED = _without_owner(SQL_UPSERT_REVIEW)
 SQL_UPSERT_REVIEW_LEGACY_UNOWNED = _without_owner(SQL_UPSERT_REVIEW_LEGACY)
+UPSERT_REVIEW = _variants(SQL_UPSERT_REVIEW)
 SQL_DELETE_PERIODS = f"DELETE FROM {PERIOD} WHERE submissionid = :sid AND owner_email = :owner"
 SQL_DELETE_PERIODS_UNOWNED = f"DELETE FROM {PERIOD} WHERE submissionid = :sid"
-SQL_INSERT_PERIOD = (f"INSERT INTO {PERIOD} (submissionid, owner_email, period_type, period_start, period_end, created_user) "
-                     "VALUES (:sid, :owner, :period_type, CAST(:period_start AS timestamp), CAST(:period_end AS timestamp), :user)")
+SQL_INSERT_PERIOD = (f"INSERT INTO {PERIOD} (submissionid, owner_email, period_type, period_start, period_end, parameters, note, created_user) "
+                     "VALUES (:sid, :owner, :period_type, CAST(:period_start AS timestamp), CAST(:period_end AS timestamp), "
+                     "CAST(:parameters AS jsonb), :note, :user)")
 SQL_INSERT_PERIOD_UNOWNED = _without_owner(SQL_INSERT_PERIOD)
+INSERT_PERIOD = _variants(SQL_INSERT_PERIOD)
 SQL_DELETE_FINAL = f"DELETE FROM {FINAL} WHERE submissionid = :sid AND owner_email = :owner"
 SQL_DELETE_FINAL_UNOWNED = f"DELETE FROM {FINAL} WHERE submissionid = :sid"
-WRITE_SQL = (SQL_UPSERT_REVIEW, SQL_UPSERT_REVIEW_LEGACY, SQL_UPSERT_REVIEW_UNOWNED, SQL_UPSERT_REVIEW_LEGACY_UNOWNED,
-             SQL_DELETE_PERIODS, SQL_DELETE_PERIODS_UNOWNED, SQL_INSERT_PERIOD, SQL_INSERT_PERIOD_UNOWNED,
-             SQL_DELETE_FINAL, SQL_DELETE_FINAL_UNOWNED)
+WRITE_SQL = (*dict.fromkeys(UPSERT_REVIEW.values()), SQL_DELETE_PERIODS, SQL_DELETE_PERIODS_UNOWNED,
+             *dict.fromkeys(INSERT_PERIOD.values()), SQL_DELETE_FINAL, SQL_DELETE_FINAL_UNOWNED)
 
 # ---- unit review (sde.tbl_wq_logger_unit_review, one row per flagged sensor series)
 UNIT = "sde.tbl_wq_logger_unit_review"
@@ -128,7 +171,7 @@ WITH r AS (SELECT siteid, samplecollectiontimestamp AS ts FROM {RAW} WHERE submi
 span AS (SELECT min(ts) AS lo, max(ts) AS hi FROM r),
 site AS (SELECT siteid FROM r WHERE siteid IS NOT NULL GROUP BY siteid ORDER BY count(*) DESC, siteid LIMIT 1),
 hits AS (
-  SELECT p.submissionid, p.period_start, p.period_end FROM {PERIOD} p, span
+  SELECT p.submissionid, p.period_start, p.period_end, p.parameters FROM {PERIOD} p, span
   WHERE p.period_type = 'remove' AND p.submissionid <> :sid AND p.owner_email = :owner
     AND p.period_start <= span.hi AND p.period_end >= span.lo),
 cand AS (SELECT DISTINCT submissionid FROM hits),
@@ -137,7 +180,7 @@ sensor AS (
   FROM cand, site
   CROSS JOIN LATERAL (SELECT x.sensortype, x.stationno FROM {RAW} x
                       WHERE x.submissionid = cand.submissionid AND x.siteid = site.siteid LIMIT 1) o)
-SELECT hits.submissionid, sensor.sensortype, sensor.stationno, hits.period_start, hits.period_end,
+SELECT hits.submissionid, sensor.sensortype, sensor.stationno, hits.period_start, hits.period_end, hits.parameters,
        rv.status, rv.reviewer_email
 FROM hits JOIN sensor ON sensor.submissionid = hits.submissionid
           JOIN {REVIEW} rv ON rv.submissionid = hits.submissionid AND rv.owner_email = :owner
@@ -145,6 +188,7 @@ ORDER BY hits.period_start, hits.period_end, hits.submissionid"""
 
 SQL_RELATED_REMOVALS_UNOWNED = SQL_RELATED_REMOVALS.replace(" AND p.owner_email = :owner", "", 1) \
     .replace(" AND rv.owner_email = :owner", "", 1)
+RELATED_REMOVALS = _variants(SQL_RELATED_REMOVALS, _read_without_owner)
 
 
 def final_insert_sql(columns):
@@ -184,6 +228,15 @@ def _is_missing_owner_column(exc):
     return _is_missing_column(exc, "owner_email")
 
 
+SCOPE_COLUMN = re.compile(r"(?<![A-Za-z0-9_])(parameters|note|remove_fails_parameters)(?![A-Za-z0-9_])")
+
+
+def _is_missing_scope_column(exc):
+    """Undefined column (42703) that is one of the new scope columns. reviewed_parameters and notes do not match."""
+    detail = _db_detail(exc)
+    return "42703" in detail and bool(SCOPE_COLUMN.search(detail))
+
+
 def _is_missing_table(exc):
     detail = _detail(exc)
     if "42703" in detail:   # undefined column, not a missing table
@@ -208,6 +261,14 @@ def _note_column_missing():
     _column["present"] = False
 
 
+def _note_scope_missing():
+    if _scope["present"] is not False:
+        log.warning("The parameter scope columns (period parameters and note, review remove_fails_parameters) do not exist "
+                    "yet; every period applies to all parameters until database-admin/db/empa/logger-review-period-parameters "
+                    "is run")
+    _scope["present"] = False
+
+
 def _note_owner_missing():
     if _owner["present"] is not False:
         log.warning("owner_email does not exist in the review tables yet; reviews, periods and final rows are shared "
@@ -215,15 +276,29 @@ def _note_owner_missing():
     _owner["present"] = False
 
 
-SQL_GET_REVIEW = f"""SELECT status, notes, remove_fails, thresholds, reviewed_parameters, reviewer_email, reviewed_date,
+SQL_GET_REVIEW = f"""SELECT status, notes, remove_fails, remove_fails_parameters, thresholds, reviewed_parameters, reviewer_email, reviewed_date,
         second_reviewer_email, second_reviewed_date, finalized_date, last_edited_date
         FROM {REVIEW} WHERE submissionid = :sid AND owner_email = :owner"""
 SQL_GET_REVIEW_LEGACY = SQL_GET_REVIEW.replace(" reviewed_parameters,", "", 1)
 SQL_GET_REVIEW_UNOWNED = SQL_GET_REVIEW.replace(" AND owner_email = :owner", "", 1)
 SQL_GET_REVIEW_LEGACY_UNOWNED = SQL_GET_REVIEW_LEGACY.replace(" AND owner_email = :owner", "", 1)
-SQL_GET_PERIODS = (f"SELECT period_type, period_start, period_end FROM {PERIOD} "
+SQL_GET_PERIODS = (f"SELECT period_type, period_start, period_end, parameters, note FROM {PERIOD} "
                    "WHERE submissionid = :sid AND owner_email = :owner ORDER BY period_start, objectid")
 SQL_GET_PERIODS_UNOWNED = SQL_GET_PERIODS.replace(" AND owner_email = :owner", "", 1)
+GET_REVIEW = _variants(SQL_GET_REVIEW, _read_without_owner)
+GET_PERIODS = _variants(SQL_GET_PERIODS, _read_without_owner)
+
+
+def _scope_list(v):
+    """A stored parameter scope (jsonb, text or list) as a list of names, or None for every parameter."""
+    if isinstance(v, str):
+        v = json.loads(v)
+    names = [k for k in (v or []) if isinstance(k, str)]
+    return names or None
+
+
+def _scope_json(v):
+    return json.dumps(sorted(v)) if v else None
 
 
 def _dt(v):
@@ -263,7 +338,7 @@ class Store:
     def list_submissions(self, status, limit, offset, ids, reviewer=None):
         """The given submission ids (newest first, already filtered by date) with the reviewer's own review status
         and the optional tracking fields (one tracking row per id, none is fine)."""
-        return self._attempt(lambda reviewed, owner: self._list_submissions(status, limit, offset, ids, reviewer, owner))
+        return self._attempt(lambda reviewed, owner, scope: self._list_submissions(status, limit, offset, ids, reviewer, owner))
 
     def _list_submissions(self, status, limit, offset, ids, reviewer, with_owner):
         where = ""
@@ -388,48 +463,51 @@ class Store:
 
     def related_removals(self, sid, reviewer=None):
         """Removal periods this reviewer saved in their other submissions at the same estuary that overlap this
-        submission's readings, as dicts {submissionId, sensorType, station, start, end, status, reviewer}."""
-        return self._attempt(lambda reviewed, owner: self._related_removals(sid, reviewer, owner))
+        submission's readings, as dicts {submissionId, sensorType, station, start, end, parameters, status, reviewer}
+        (parameters is None when the removal covered every parameter)."""
+        return self._attempt(lambda reviewed, owner, scope: self._related_removals(sid, reviewer, owner, scope))
 
-    def _related_removals(self, sid, reviewer, with_owner):
+    def _related_removals(self, sid, reviewer, with_owner, with_scope=True):
         fmt = lambda v: v.strftime("%Y-%m-%dT%H:%M:%S")
         params = {"sid": sid, "owner": reviewer} if with_owner else {"sid": sid}
         with _guard(), self.engine.connect() as c:
-            rows = c.execute(text(SQL_RELATED_REMOVALS if with_owner else SQL_RELATED_REMOVALS_UNOWNED), params).mappings().all()
+            rows = c.execute(text(RELATED_REMOVALS[(True, with_owner, with_scope)]), params).mappings().all()
         return [{"submissionId": int(r["submissionid"]), "sensorType": r["sensortype"], "station": r["stationno"],
-                 "start": fmt(r["period_start"]), "end": fmt(r["period_end"]), "status": r["status"],
+                 "start": fmt(r["period_start"]), "end": fmt(r["period_end"]),
+                 "parameters": _scope_list(r.get("parameters") if with_scope else None), "status": r["status"],
                  "reviewer": r["reviewer_email"]} for r in rows]
 
     def _attempt(self, run):
-        """Run run(with_reviewed_parameters, with_owner). When the database lacks reviewed_parameters or owner_email
-        yet, remember that, roll back and run again with the statements that do without it."""
-        for _ in range(3):
-            reviewed, owner = _column["present"] is not False, _owner["present"] is not False
+        """Run run(with_reviewed_parameters, with_owner, with_scope). When the database lacks reviewed_parameters,
+        owner_email or the parameter scope columns yet, remember that, roll back and run again with the statements
+        that do without them."""
+        for _ in range(4):
+            reviewed, owner, scope = _column["present"] is not False, _owner["present"] is not False, _scope["present"] is not False
             try:
-                return run(reviewed, owner)
+                return run(reviewed, owner, scope)
             except ProgrammingError as exc:
                 if reviewed and _is_missing_reviewed_column(exc):
                     _note_column_missing()
                 elif owner and _is_missing_owner_column(exc):
                     _note_owner_missing()
+                elif scope and _is_missing_scope_column(exc):
+                    _note_scope_missing()
                 else:
                     raise
-        raise RuntimeError("review statements failed with both fallbacks")
+        raise RuntimeError("review statements failed with every fallback")
 
     def get_review(self, sid, reviewer=None):
         """The reviewer's saved review as a dict, or None when they have none. reviewedParameters is None when the
         column does not exist in the database yet."""
-        return self._attempt(lambda reviewed, owner: self._get_review(sid, reviewer, reviewed, owner))
+        return self._attempt(lambda reviewed, owner, scope: self._get_review(sid, reviewer, reviewed, owner, scope))
 
-    def _get_review(self, sid, reviewer, with_column, with_owner):
-        sql = {(True, True): SQL_GET_REVIEW, (False, True): SQL_GET_REVIEW_LEGACY,
-               (True, False): SQL_GET_REVIEW_UNOWNED, (False, False): SQL_GET_REVIEW_LEGACY_UNOWNED}[(with_column, with_owner)]
+    def _get_review(self, sid, reviewer, with_column, with_owner, with_scope=True):
         params = {"sid": sid, "owner": reviewer} if with_owner else {"sid": sid}
         with _guard(), self.engine.connect() as c:
-            r = c.execute(text(sql), params).mappings().first()
+            r = c.execute(text(GET_REVIEW[(with_column, with_owner, with_scope)]), params).mappings().first()
             if r is None:
                 return None
-            ps = c.execute(text(SQL_GET_PERIODS if with_owner else SQL_GET_PERIODS_UNOWNED), params).mappings().all()
+            ps = c.execute(text(GET_PERIODS[(True, with_owner, with_scope)]), params).mappings().all()
         th = r["thresholds"]
         if isinstance(th, str):
             th = json.loads(th)
@@ -440,10 +518,20 @@ class Store:
                 reviewed = json.loads(reviewed)
             reviewed = [k for k in (reviewed or []) if isinstance(k, str)]
         fmt = lambda v: v.strftime("%Y-%m-%dT%H:%M:%S")
+
+        def period(p):
+            out = {"start": fmt(p["period_start"]), "end": fmt(p["period_end"])}
+            if with_scope:
+                if _scope_list(p.get("parameters")):
+                    out["parameters"] = _scope_list(p.get("parameters"))
+                if (p.get("note") or "").strip():
+                    out["note"] = p["note"]
+            return out
         return {"status": r["status"], "notes": r["notes"] or "", "removeFails": bool(r["remove_fails"]),
+                "removeFailsParameters": _scope_list(r.get("remove_fails_parameters")) if with_scope else None,
                 "thresholds": th, "reviewedParameters": reviewed,
-                "removedPeriods": [{"start": fmt(p["period_start"]), "end": fmt(p["period_end"])} for p in ps if p["period_type"] == "remove"],
-                "keptPeriods": [{"start": fmt(p["period_start"]), "end": fmt(p["period_end"])} for p in ps if p["period_type"] == "good"],
+                "removedPeriods": [period(p) for p in ps if p["period_type"] == "remove"],
+                "keptPeriods": [period(p) for p in ps if p["period_type"] == "good"],
                 "reviewerEmail": r["reviewer_email"], "reviewedDate": _iso(r["reviewed_date"]),
                 "secondReviewerEmail": r["second_reviewer_email"], "secondReviewedDate": _iso(r["second_reviewed_date"]),
                 "finalizedDate": _iso(r["finalized_date"]), "updatedDate": _iso(r["last_edited_date"])}
@@ -518,9 +606,10 @@ class Store:
 
     # ---- writes
 
-    def _write_review(self, c, sid, review, user, fields, with_column=True, with_owner=True):
+    def _write_review(self, c, sid, review, user, fields, with_column=True, with_owner=True, with_scope=True):
         params = {
             "sid": sid, "owner": user, "status": fields["status"], "notes": review["notes"], "remove_fails": review["removeFails"],
+            "remove_fails_parameters": _scope_json(review.get("removeFailsParameters")),
             "thresholds": None if review["thresholds"] is None else json.dumps(review["thresholds"]),
             "reviewed_parameters": json.dumps(review.get("reviewedParameters") or []),
             "reviewer_email": fields.get("reviewer_email"), "reviewed_date": _dt(fields.get("reviewed_date")),
@@ -531,24 +620,28 @@ class Store:
             del params["reviewed_parameters"]
         if not with_owner:
             del params["owner"]
-        upsert = {(True, True): SQL_UPSERT_REVIEW, (False, True): SQL_UPSERT_REVIEW_LEGACY,
-                  (True, False): SQL_UPSERT_REVIEW_UNOWNED, (False, False): SQL_UPSERT_REVIEW_LEGACY_UNOWNED}[(with_column, with_owner)]
-        c.execute(text(upsert), params)
+        if not with_scope:
+            del params["remove_fails_parameters"]
+        c.execute(text(UPSERT_REVIEW[(with_column, with_owner, with_scope)]), params)
         c.execute(text(SQL_DELETE_PERIODS if with_owner else SQL_DELETE_PERIODS_UNOWNED),
                   {"sid": sid, "owner": user} if with_owner else {"sid": sid})
-        rows = [{"sid": sid, "owner": user, "period_type": t, "period_start": _dt(p["start"]), "period_end": _dt(p["end"]), "user": user}
+        rows = [{"sid": sid, "owner": user, "period_type": t, "period_start": _dt(p["start"]), "period_end": _dt(p["end"]),
+                 "parameters": _scope_json(p.get("parameters")), "note": p["note"] if (p.get("note") or "").strip() else None,
+                 "user": user}
                 for t, key in (("remove", "removedPeriods"), ("good", "keptPeriods")) for p in review[key]]
-        if rows and not with_owner:
-            for r in rows:
+        for r in rows:
+            if not with_owner:
                 del r["owner"]
+            if not with_scope:
+                del r["parameters"], r["note"]
         if rows:
-            c.execute(text(SQL_INSERT_PERIOD if with_owner else SQL_INSERT_PERIOD_UNOWNED), rows)
+            c.execute(text(INSERT_PERIOD[(True, with_owner, with_scope)]), rows)
 
     def save_draft(self, sid, review, user):
         """Status draft, reviewer fields cleared, and the reviewer's rows for the submission removed from final, in one transaction."""
-        def write(with_column, with_owner):
+        def write(with_column, with_owner, with_scope):
             with _guard(), self.engine.begin() as c:
-                self._write_review(c, sid, review, user, {"status": "draft"}, with_column, with_owner)
+                self._write_review(c, sid, review, user, {"status": "draft"}, with_column, with_owner, with_scope)
                 self._delete_final(c, sid, user, with_owner)
         self._attempt(write)
 
@@ -558,11 +651,12 @@ class Store:
 
     def save_decision(self, sid, review, user, fields, final_rows=None):
         """Save the decision. final_rows (finalized only) replace the reviewer's rows for the submission in final, in the same transaction."""
-        self._attempt(lambda with_column, with_owner: self._save_decision(sid, review, user, fields, final_rows, with_column, with_owner))
+        self._attempt(lambda with_column, with_owner, with_scope:
+                      self._save_decision(sid, review, user, fields, final_rows, with_column, with_owner, with_scope))
 
-    def _save_decision(self, sid, review, user, fields, final_rows, with_column, with_owner):
+    def _save_decision(self, sid, review, user, fields, final_rows, with_column, with_owner, with_scope=True):
         with _guard(), self.engine.begin() as c:
-            self._write_review(c, sid, review, user, fields, with_column, with_owner)
+            self._write_review(c, sid, review, user, fields, with_column, with_owner, with_scope)
             self._delete_final(c, sid, user, with_owner)
             if final_rows:
                 if with_owner:

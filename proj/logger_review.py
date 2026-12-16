@@ -27,7 +27,7 @@ from flask import Blueprint, current_app, g, jsonify, redirect, render_template,
 from .logger_review_lib import removal, unit_change, unit_review, validation
 from .logger_review_lib import series as sr
 from .logger_review_lib import store as store_tables
-from .logger_review_lib.store import ReviewTablesMissing, Store, reviewed_column_missing
+from .logger_review_lib.store import ReviewTablesMissing, Store, reviewed_column_missing, scope_columns_missing
 from .logger_review_lib.validation import ValidationError
 from .utils.mail import send_mail
 
@@ -227,7 +227,7 @@ def row_limit():
 
 
 def empty_review():
-    return {"exists": False, "status": "draft", "notes": "", "removeFails": False, "removedPeriods": [],
+    return {"exists": False, "status": "draft", "notes": "", "removeFails": False, "removeFailsParameters": None, "removedPeriods": [],
             "keptPeriods": [], "reviewedParameters": [], "thresholds": None, "reviewerEmail": None, "reviewedDate": None,
             "secondReviewerEmail": None, "secondReviewedDate": None, "finalizedDate": None, "updatedDate": None,
             "decidedAt": None}
@@ -235,10 +235,22 @@ def empty_review():
 
 def review_json(saved):
     if saved is None:
-        return empty_review()
+        return {**empty_review(), "periodScopeSupported": not scope_columns_missing()}
     r = {**saved, "exists": True, "reviewedParameters": saved.get("reviewedParameters") or []}
+    r["periodScopeSupported"] = not scope_columns_missing()
     r["decidedAt"] = None if saved["status"] == "draft" else (saved["secondReviewedDate"] or saved["reviewedDate"])
     return r
+
+
+REVIEW_FIELDS = ("notes", "removeFails", "removeFailsParameters", "removedPeriods", "keptPeriods", "thresholds", "reviewedParameters")
+
+
+def review_from_saved(saved):
+    """A draft body (the shape validation.review_body returns) from a saved review, or an empty one."""
+    if saved:
+        return {k: saved.get(k) for k in REVIEW_FIELDS}
+    return {"notes": "", "removeFails": False, "removeFailsParameters": None, "removedPeriods": [], "keptPeriods": [],
+            "thresholds": None, "reviewedParameters": []}
 
 
 def eligible_ids(st=None, force=False):
@@ -459,8 +471,7 @@ def unit_change_request(sid):
         current_app.logger.error("Unit change email for submission %s could not be sent", sid, exc_info=True)
         raise ApiError(502, "email_failed", "The unit change request could not be emailed. Try again.") from None
     try:   # remember the request in the draft so it is not sent twice
-        review = {k: saved[k] for k in ("notes", "removeFails", "removedPeriods", "keptPeriods", "reviewedParameters")} if saved else \
-            {"notes": "", "removeFails": False, "removedPeriods": [], "keptPeriods": [], "reviewedParameters": []}
+        review = review_from_saved(saved)
         thresholds[key] = {**(thresholds.get(key) or {}), "unit_request_sent": unit}
         review["thresholds"] = thresholds
         store().save_draft(sid, review, user)
@@ -473,13 +484,12 @@ def unit_change_request(sid):
 def post_decision(sid):
     user = reviewer_or_401()
     sid = validation.submission_id(sid)
-    decision = validation.decision_body(request.get_json(silent=True))
+    decision, reject_note = validation.decision_body(request.get_json(silent=True))
     require_submission(sid)
     if store().sensor_count(sid) > 1:
         raise ApiError(409, "multiple_sensors", MULTI_SENSOR_MESSAGE)
     saved = store().get_review(sid, user)
-    review = {k: saved[k] for k in ("notes", "removeFails", "removedPeriods", "keptPeriods", "thresholds")} if saved else \
-        {"notes": "", "removeFails": False, "removedPeriods": [], "keptPeriods": [], "thresholds": None}
+    review = review_from_saved(saved)
     reviewed = saved.get("reviewedParameters") if saved else []
     review["reviewedParameters"] = reviewed or []
     if reviewed_column_missing():
@@ -487,6 +497,11 @@ def post_decision(sid):
     now = datetime.now(timezone.utc)
     final_rows = None
     if decision == "rejected":
+        # The whole submission is set aside: the status is rejected and the reviewer's final rows are deleted, so none of
+        # its readings reach the final table. The reason is added to the notes, and any later edit or Undo rejection
+        # returns the submission to draft.
+        if reject_note:
+            review["notes"] = (review["notes"].rstrip() + "\n\n" if review["notes"].strip() else "") + "Rejected: " + reject_note
         if not review["notes"].strip():
             raise ApiError(400, "note_required", "Add a note before rejecting.")
         fields = {"status": "rejected", "reviewer_email": user, "reviewed_date": now}
@@ -509,7 +524,8 @@ def post_decision(sid):
             cfg = default_thresholds()
             sites = store().fetch_sites([r.get("siteid") for r in raw])
             gone = removal.removed_readings(raw, review["thresholds"], review["removeFails"],
-                                            review["removedPeriods"], review["keptPeriods"], cfg, sites)
+                                            review["removedPeriods"], review["keptPeriods"], cfg, sites,
+                                            review.get("removeFailsParameters"))
             review["thresholds"] = removal.resolved_thresholds(raw, review["thresholds"], cfg, sites)
         except sr.DataError as e:
             raise ApiError(422, "bad_data", str(e)) from None

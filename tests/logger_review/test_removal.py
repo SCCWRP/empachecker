@@ -39,6 +39,12 @@ def _cases(rows):
         "removal_period": dict(removeFails=False, removedPeriods=[{"start": a, "end": b}], keptPeriods=[], thresholds=None),
         "good_beats_fails": dict(removeFails=True, removedPeriods=[], keptPeriods=[{"start": a, "end": d}], thresholds=None),
         "removal_beats_good": dict(removeFails=True, removedPeriods=[{"start": b, "end": c}], keptPeriods=[{"start": a, "end": d}], thresholds=None),
+        "scoped_period": dict(removeFails=False, removedPeriods=[{"start": a, "end": b, "parameters": ["h2otemp"]},
+                                                                {"start": c, "end": d, "parameters": ["pressure", "specific_conductivity"]}],
+                              keptPeriods=[], thresholds=None),
+        "scoped_fails": dict(removeFails=True, removeFailsParameters=["pressure"], removedPeriods=[], keptPeriods=[], thresholds=None),
+        "scoped_good_single_point": dict(removeFails=True, removedPeriods=[], thresholds=None,
+                                         keptPeriods=[{"start": a, "end": a, "parameters": ["h2otemp"]}, {"start": b, "end": d, "parameters": ["pressure"]}]),
     }
 
 
@@ -54,7 +60,8 @@ def _tight(series_list):
 
 
 def python_removed_by_series(rows, case, cfg):
-    removed = removal.removed_readings(rows, case["thresholds"], case["removeFails"], case["removedPeriods"], case["keptPeriods"], cfg)
+    removed = removal.removed_readings(rows, case["thresholds"], case["removeFails"], case["removedPeriods"], case["keptPeriods"], cfg,
+                                       None, case.get("removeFailsParameters"))
     out = {}
     for s in sr.build_series(sr.normalize_rows(rows), cfg):
         out[s.key] = [(r["objectid"], s.parameter) in removed for r in s.rows]
@@ -62,7 +69,8 @@ def python_removed_by_series(rows, case, cfg):
 
 
 @pytest.mark.skipif(NODE is None, reason="node not installed")
-@pytest.mark.parametrize("name", ["remove_fails_only", "removal_period", "good_beats_fails", "removal_beats_good"])
+@pytest.mark.parametrize("name", ["remove_fails_only", "removal_period", "good_beats_fails", "removal_beats_good", "scoped_period",
+                                  "scoped_fails", "scoped_good_single_point"])
 @pytest.mark.parametrize("tight", [False, True])
 def test_python_removal_equals_page_javascript(name, tight, rows_by_sid, payload_dir, tmp_path):
     rows = rows_by_sid[SID]
@@ -109,3 +117,39 @@ def test_final_rows(rows_by_sid):
 def test_final_rows_with_nothing_removed_equal_raw(rows_by_sid):
     rows = rows_by_sid[SID]
     assert removal.build_final_rows(rows, set()) == rows
+
+
+def test_scoped_period_removes_only_its_parameters(rows_by_sid):
+    rows = rows_by_sid[SID]
+    stamps = sorted({r["samplecollectiontimestamp"] for r in rows})
+    period = {"start": stamps[3], "end": stamps[5], "parameters": ["h2otemp"]}
+    gone = removal.removed_readings(rows, None, False, [period], [])
+    assert {p for _, p in gone} == {"h2otemp"} and len(gone) == 3
+    both = removal.removed_readings(rows, None, False, [{**period, "parameters": ["h2otemp", "pressure"]}], [])
+    assert {p for _, p in both} == {"h2otemp", "pressure"} and len(both) == 6
+    unscoped = removal.removed_readings(rows, None, False, [{"start": period["start"], "end": period["end"]}], [])
+    assert {p for _, p in unscoped} >= {"h2otemp", "pressure", "specific_conductivity"}
+
+
+def test_remove_fails_scope_and_scoped_good_point(rows_by_sid):
+    rows = rows_by_sid[SID]
+    cfg = sr.load_defaults()
+    th = _tight(sr.build_series(sr.normalize_rows(rows), cfg))
+    everything = removal.removed_readings(rows, th, True, [], [], cfg)
+    only_pressure = removal.removed_readings(rows, th, True, [], [], cfg, None, ["pressure"])
+    assert {p for _, p in everything} > {"pressure"} and {p for _, p in only_pressure} == {"pressure"}
+    assert only_pressure == {x for x in everything if x[1] == "pressure"}
+    # one flagged point marked good for h2otemp only: it stays, the same timestamp stays removed for the other parameters
+    oid, _ = sorted(x for x in everything if x[1] == "h2otemp")[0]
+    row = next(r for r in rows if r["objectid"] == oid)
+    stamp = row["samplecollectiontimestamp"]
+    kept = removal.removed_readings(rows, th, True, [], [{"start": stamp, "end": stamp, "parameters": ["h2otemp"]}], cfg)
+    assert (oid, "h2otemp") not in kept and everything - kept == {(oid, "h2otemp")}
+
+
+def test_removal_period_beats_a_scoped_good_period_for_the_same_parameter(rows_by_sid):
+    rows = rows_by_sid[SID]
+    stamp = rows[10]["samplecollectiontimestamp"]
+    gone = removal.removed_readings(rows, None, False, [{"start": stamp, "end": stamp, "parameters": ["pressure"]}],
+                                    [{"start": stamp, "end": stamp, "parameters": ["pressure"]}])
+    assert gone == {(rows[10]["objectid"], "pressure")}

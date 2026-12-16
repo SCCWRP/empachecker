@@ -1,0 +1,181 @@
+// node tests/page_features_test.js <dir with payload_<id>.json files>
+// Page tests for the 2026-12 pilot requests: parameter scope, removed-periods table, failing point impact,
+// single point marked good, flag view filter, reject whole submission. Mock DOM, no browser.
+const fs = require('fs'), path = require('path');
+const { boot, sleep, html, assert } = require('./page_harness');
+const dir = process.argv[2];
+const SID = '1770678690';
+const payload = id => JSON.parse(fs.readFileSync(path.join(dir, 'payload_' + id + '.json'), 'utf8'));
+const KEYS = Object.keys(payload(SID).series);
+const PARAMS = Object.values(payload(SID).series).map(s => s.parameter);   // h2otemp, specific_conductivity, pressure
+const baseReview = { exists: true, status: 'draft', notes: '', removeFails: false, removeFailsParameters: null, removedPeriods: [], keptPeriods: [], reviewedParameters: KEYS, thresholds: null, periodScopeSupported: true };
+
+function makeRoutes(state) {
+  state.review = state.review || { ...baseReview };
+  return (method, url, body) => {
+    if (method === 'GET' && url.startsWith('/logger-review/api/submissions?')) {
+      return { status: 200, json: { total: 1, items: [{ submissionId: SID, siteId: 'S1', estuaryName: 'Pajaro', sensorType: 'ctd', years: [2025], status: 'draft', statusLabel: 'Draft' }] } };
+    }
+    if (method === 'GET' && /related-removals$/.test(url)) return { status: 200, json: { items: state.related || [] } };
+    if (method === 'GET') return { status: 200, json: { submission: payload(SID), review: state.review } };
+    if (method === 'PUT') { state.review = { ...body, exists: true, status: 'draft', updatedDate: 'now', decidedAt: null, periodScopeSupported: state.review.periodScopeSupported }; return { status: 200, json: { review: state.review } }; }
+    if (method === 'POST') {
+      if (state.postError) return state.postError;
+      state.review = { ...state.review, status: body.decision, decidedAt: new Date('2026-12-16T20:00:00Z').toISOString(), notes: body.note ? (state.review.notes ? state.review.notes + '\n\n' : '') + 'Rejected: ' + body.note : state.review.notes };
+      return { status: 200, json: { review: state.review, finalRows: 0 } };
+    }
+    return { status: 404, json: { error: { message: 'no route' } } };
+  };
+}
+const puts = app => app.calls.filter(c => c.method === 'PUT');
+const posts = app => app.calls.filter(c => c.method === 'POST');
+const lastPut = app => puts(app)[puts(app).length - 1].body;
+const json = v => JSON.parse(JSON.stringify(v));
+const open = async (state = {}) => { const app = boot(makeRoutes(state)); await sleep(60); return app; };
+const seriesOf = (app, parameter) => app.get(`Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='${parameter}')`);
+// 1 when the plotted line of this parameter has a removed reading, as plotSpec draws it
+const removedCount = (app, parameter) => app.get(`(() => { const [id,s]=Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='${parameter}'); const y=plotSpec([[id,s]]).traces[0].y; return y.filter((v,i)=>v===null&&s.x[i]!==null).length; })()`);
+const clickBox = (app, kind, name, on) => { const box = app.get(`scopeBoxes('${kind}')`).find(b => b.value === name); box.checked = on; box.onchange(); };
+let passed = 0;
+const ok = name => { passed++; console.log('ok', name); };
+
+(async () => {
+  // ---- feature 2: parameter scope for Remove a period
+  {
+    const a = await open();
+    const stamps = a.get('allStamps()');
+    const [t1, t2] = [stamps[0].slice(0, 16), stamps[stamps.length - 1].slice(0, 16)];
+    a.ids['remove-open'].onclick();
+    assert.equal(a.ids['remove-scope-all'].checked, true); assert.equal(a.ids['remove-scope-list'].hidden, true);
+    // choosing Chosen parameters lists every parameter once, the parameter under review ticked
+    a.ids['remove-scope-some'].checked = true; a.ids['remove-scope-some'].onchange();
+    assert.equal(a.ids['remove-scope-list'].hidden, false);
+    const boxes = a.get("scopeBoxes('remove')");
+    assert.deepEqual(boxes.map(b => b.value), PARAMS);
+    assert.deepEqual(boxes.filter(b => b.checked).map(b => b.value), [PARAMS[0]]);
+    // nothing ticked: message, nothing saved
+    clickBox(a, 'remove', PARAMS[0], false);
+    a.ids['remove-add'].onclick(); await sleep(20);
+    assert.equal(a.ids['remove-message'].textContent, 'Choose at least one parameter.'); assert.equal(puts(a).length, 0);
+    // remove for DO-like single parameter only: the other parameters keep every reading
+    clickBox(a, 'remove', PARAMS[1], true);
+    a.ids['remove-start'].value = t1; a.ids['remove-end'].value = t2; a.ids['remove-add'].onclick(); await sleep(30);
+    assert.deepEqual(json(lastPut(a).removedPeriods), [{ start: stamps[0].slice(0, 16) + ':00', end: t2 + ':00', parameters: [PARAMS[1]] }]);
+    assert(removedCount(a, PARAMS[1]) > 300 && removedCount(a, PARAMS[0]) === 0 && removedCount(a, PARAMS[2]) === 0, 'only the chosen parameter is removed');
+    // only that parameter was reopened
+    assert.deepEqual(lastPut(a).reviewedParameters, KEYS.filter((k, i) => i !== 1));
+    assert.deepEqual(a.ids['remove-scope-all'].checked, true, 'the form starts on All parameters again');
+    // a removal for all parameters reopens every finalized parameter
+    a.ids['remove-open'].onclick(); a.ids['remove-start'].value = t1; a.ids['remove-end'].value = t1; a.ids['remove-add'].onclick(); await sleep(30);
+    assert.deepEqual(json(lastPut(a).removedPeriods)[1], { start: t1 + ':00', end: t1 + ':00' });
+    assert.deepEqual(lastPut(a).reviewedParameters, []);
+    ok('Remove a period: chosen parameters scope, validation, only affected finalized parameters reopen, all parameters reopen all');
+  }
+  {
+    // two chosen parameters; a scoped removal of one parameter keeps the other finalized parameters finalized
+    const a = await open();
+    const stamps = a.get('allStamps()');
+    a.ids['remove-open'].onclick(); a.ids['remove-scope-some'].checked = true; a.ids['remove-scope-some'].onchange();
+    clickBox(a, 'remove', PARAMS[2], true);
+    a.ids['remove-add'].onclick(); await sleep(30);
+    assert.deepEqual(json(lastPut(a).removedPeriods)[0].parameters, [PARAMS[0], PARAMS[2]].sort());
+    assert.deepEqual(lastPut(a).reviewedParameters, [KEYS[1]]);
+    ok('a period for two parameters reopens exactly those two');
+  }
+  {
+    // old servers and databases without the columns: Chosen parameters is switched off
+    const a = await open({ review: { ...baseReview, periodScopeSupported: false } });
+    assert.equal(a.ids['remove-scope-some'].disabled, true); assert.equal(a.ids['fails-scope-some'].disabled, true);
+    assert(/database update/.test(a.ids['remove-scope-some'].attrs.title));
+    ok('Chosen parameters is disabled until the database has the scope columns');
+  }
+
+  // ---- feature 2: remove failing points for chosen parameters
+  {
+    const a = await open();
+    // every reading fails the range test, so Remove failing points removes everything in scope
+    a.get(`for (const k of Object.keys(currentSubmission().series)) thresholdsFor(k).range={fail_min:null,suspect_min:null,suspect_max:null,fail_max:-100000};`);
+    a.ids['remove-fails'].checked = true; a.ids['remove-fails'].onchange(); await sleep(30);
+    assert.equal(lastPut(a).removeFails, true); assert.equal(lastPut(a).removeFailsParameters, null);
+    assert.deepEqual(lastPut(a).reviewedParameters, [], 'all parameters reopened');
+    assert(PARAMS.every(p => removedCount(a, p) > 300));
+    // limit it to one parameter
+    a.ids['fails-scope-some'].checked = true; a.ids['fails-scope-some'].onchange(); await sleep(30);
+    assert.deepEqual(lastPut(a).removeFailsParameters, [PARAMS[0]]);
+    assert(removedCount(a, PARAMS[0]) > 300 && removedCount(a, PARAMS[1]) === 0 && removedCount(a, PARAMS[2]) === 0);
+    clickBox(a, 'fails', PARAMS[2], true); await sleep(30);
+    assert.deepEqual(lastPut(a).removeFailsParameters, [PARAMS[0], PARAMS[2]].sort());
+    // unticking the last parameter keeps one chosen
+    for (const p of PARAMS) { const box = a.get("scopeBoxes('fails')").find(b => b.value === p); if (box && box.checked) { box.checked = false; box.onchange(); await sleep(10); } }
+    assert.equal(lastPut(a).removeFailsParameters.length, 1);
+    a.ids['fails-scope-all'].checked = true; a.ids['fails-scope-all'].onchange(); await sleep(30);
+    assert.equal(lastPut(a).removeFailsParameters, null); assert.equal(a.ids['fails-scope-list'].hidden, true);
+    ok('Remove failing points: chosen parameters scope is saved, drawn and cleared');
+  }
+  {
+    // a saved scope is restored, and a scoped period survives a reload of the review
+    const a = await open({ review: { ...baseReview, removeFails: true, removeFailsParameters: [PARAMS[2]], removedPeriods: [{ start: '2025-06-28T00:00:00', end: '2025-06-28T06:00:00', parameters: [PARAMS[1]], note: 'algae' }] } });
+    assert.equal(a.ids['fails-scope-some'].checked, true);
+    assert.deepEqual(a.get("scopeBoxes('fails')").filter(b => b.checked).map(b => b.value), [PARAMS[2]]);
+    assert.deepEqual(json(a.get('readReview(loadedSubmission).removedPeriods')), [{ start: '2025-06-28T00:00:00', end: '2025-06-28T06:00:00', parameters: [PARAMS[1]], note: 'algae' }]);
+    ok('saved scopes and period notes are restored');
+  }
+
+  // ---- feature 3: removed periods table
+  {
+    const a = await open({ review: { ...baseReview, reviewedParameters: [], removedPeriods: [
+      { start: '2025-06-29T00:00:00', end: '2025-06-29T06:00:00' },
+      { start: '2025-06-28T00:00:00', end: '2025-06-28T06:00:00', parameters: [PARAMS[1]], note: 'algae on probe' },
+      { start: '2025-06-27T12:00:00', end: '2025-06-27T13:00:00', parameters: [PARAMS[0], PARAMS[2]] }] } });
+    const box = a.ids['period-list'];
+    assert.equal(a.ids['removed-block'].hidden, false);
+    assert.equal(a.ids['removed-scroll'].tagName, 'DIV'); assert(/class="period-scroll"/.test(html) && /\.period-scroll \{[^}]*overflow:auto/.test(html), 'own scroll area');
+    const group = (g, tag) => a.get(`(() => { const out=[]; const walk=n=>{ for (const c of n.children||[]) { if (c.tagName==='${tag}') out.push(c); walk(c); } }; walk($('period-list').children[${g}]); return out; })()`);
+    assert.equal(box.children.length, 2);
+    assert.deepEqual(box.children.map(g => g.children[0].textContent), ['Removed for all parameters (1)', 'Removed for selected parameters (2)']);
+    assert.deepEqual(group(0, 'TH').map(c => c.textContent), ['Start', 'End', 'Parameters', 'Note', 'Action']);
+    const rows = group(1, 'TR').slice(1);
+    assert.equal(rows.length, 2);
+    const cells = r => r.children.map(c => c.textContent);
+    assert.deepEqual(cells(rows[0]).slice(0, 3), ['Jun 27, 2025 12:00', 'Jun 27, 2025 13:00', 'raw_h2otemp, raw_pressure']);   // sorted by start
+    assert.deepEqual(cells(rows[1]).slice(0, 3), ['Jun 28, 2025 00:00', 'Jun 28, 2025 06:00', 'raw_specific_conductivity']);
+    assert.deepEqual(cells(group(0, 'TR')[1]).slice(0, 3), ['Jun 29, 2025 00:00', 'Jun 29, 2025 06:00', 'All parameters']);
+    // every row has its own note, filled from the saved period
+    const notes = group(1, 'INPUT');
+    assert.deepEqual(notes.map(n => n.value), ['', 'algae on probe']);
+    // editing one note never touches another, and saves debounced with each period's own note
+    notes[0].value = 'out of the water'; notes[0].oninput();
+    notes[1].value = 'algae on probe, cleaned'; notes[1].oninput();
+    const allNote = group(0, 'INPUT')[0]; allNote.value = 'tide gate'; allNote.oninput();
+    await sleep(750);
+    assert.equal(puts(a).length, 1);
+    const byStart = Object.fromEntries(json(lastPut(a).removedPeriods).map(p => [p.start, p.note]));
+    assert.deepEqual(byStart, { '2025-06-27T12:00:00': 'out of the water', '2025-06-28T00:00:00': 'algae on probe, cleaned', '2025-06-29T00:00:00': 'tide gate' });
+    // clearing a note drops it and leaves the others
+    notes[0].value = ''; notes[0].oninput(); await sleep(750);
+    assert.equal(json(lastPut(a).removedPeriods).find(p => p.start === '2025-06-27T12:00:00').note, undefined);
+    assert.equal(json(lastPut(a).removedPeriods).find(p => p.start === '2025-06-28T00:00:00').note, 'algae on probe, cleaned');
+    // Restore removes exactly that row
+    group(1, 'BUTTON')[1].onclick(); await sleep(30);
+    assert.deepEqual(json(lastPut(a).removedPeriods).map(p => p.start).sort(), ['2025-06-27T12:00:00', '2025-06-29T00:00:00']);
+    assert.deepEqual(a.ids['period-list'].children.map(g => g.children[0].textContent), ['Removed for all parameters (1)', 'Removed for selected parameters (1)']);
+    group(1, 'BUTTON')[0].onclick(); await sleep(30);
+    assert.deepEqual(a.ids['period-list'].children.map(g => g.children[0].textContent), ['Removed for all parameters (1)'], 'an empty group disappears');
+    ok('removed periods table: two groups, own scroll area, per row notes, Restore per row');
+  }
+  {
+    // a note edit saves but reopens nothing; the table survives the whole submission being finalized
+    const a = await open({ review: { ...baseReview, removedPeriods: [{ start: '2025-06-28T00:00:00', end: '2025-06-28T06:00:00', parameters: [PARAMS[0]] }] } });
+    const note = a.get("collectControls($('period-list'),[]).find(c=>c.tagName==='INPUT')");
+    note.value = 'x'; note.oninput(); await sleep(750);
+    assert.deepEqual(lastPut(a).reviewedParameters, KEYS);
+    a.ids.finalize.onclick(); await sleep(40);
+    assert.equal(posts(a).length, 1);
+    const again = a.get("collectControls($('period-list'),[]).find(c=>c.tagName==='INPUT')");
+    again.value = 'y'; again.oninput(); await sleep(750);
+    assert.equal(json(lastPut(a).removedPeriods)[0].note, 'y');
+    ok('editing a period note reopens nothing and still works after Finalize whole submission');
+  }
+  console.log('page feature tests passed', passed);
+  process.exit(0);
+})().catch(e => { console.error(e); process.exit(1); });
