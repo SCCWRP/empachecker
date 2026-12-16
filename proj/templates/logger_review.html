@@ -137,6 +137,42 @@
   .dialog textarea { flex:none; min-height:96px; }
   .related-row { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
   .related-who { display:block; font-weight:500; }
+  .directory { display:flex; flex-direction:column; gap:12px; min-height:0; overflow:auto; }
+  .dir-head { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; }
+  .dir-account { display:flex; align-items:center; gap:8px; }
+  .tiles { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:10px; }
+  .tile { display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-height:0; padding:10px 14px; border:1px solid var(--border); border-radius:12px; background:var(--card); color:var(--ink); font:inherit; text-align:left; box-shadow:0 1px 2px rgba(60,64,67,.08); cursor:pointer; }
+  .tile:hover { background:#f8f9fa; }
+  .tile .tile-count { font:500 1.5rem "Google Sans",system-ui,sans-serif; line-height:1.2; }
+  .tile .tile-label { color:var(--ink-light); font-size:.875rem; font-weight:400; }
+  .tile[aria-pressed="true"] { border-color:var(--blue); background:#e8f0fe; }
+  .tile[aria-pressed="true"] .tile-label { color:var(--blue); }
+  .dir-card { padding:0; overflow:hidden; display:flex; flex-direction:column; min-height:0; }
+  .dir-scroll { overflow:auto; min-height:0; }
+  .dir-table { width:100%; border-collapse:collapse; font-size:.875rem; }
+  .dir-table th { position:sticky; top:0; z-index:1; padding:0; background:#f1f3f4; color:var(--ink-light); font-weight:500; text-align:left; white-space:nowrap; }
+  .dir-table th .sort, .dir-table th .plain { display:block; width:100%; min-height:0; padding:10px 12px; border:0; border-radius:0; background:none; box-shadow:none; color:inherit; font:500 .8125rem Roboto,system-ui,sans-serif; text-align:left; }
+  .dir-table th .sort { cursor:pointer; }
+  .dir-table th .sort:hover { background:#e8eaed; }
+  .dir-table th[aria-sort="ascending"] .sort::after { content:" \25B2"; font-size:.6rem; }
+  .dir-table th[aria-sort="descending"] .sort::after { content:" \25BC"; font-size:.6rem; }
+  .dir-table td { padding:10px 12px; border-top:1px solid var(--border); vertical-align:middle; }
+  .dir-table tbody tr { cursor:pointer; }
+  .dir-table tbody tr:hover { background:#f8f9fa; }
+  .dir-table tbody tr:focus-visible { outline:3px solid var(--blue); outline-offset:-3px; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; }
+  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:12px; background:#f1f3f4; color:var(--ink-light); font-size:.75rem; white-space:nowrap; }
+  .chip.done { background:#e6f4ea; color:#137333; }
+  .chip.done::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--green); }
+  .progress { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+  .progress-bar { width:80px; height:6px; border-radius:3px; background:#e8eaed; overflow:hidden; }
+  .progress-fill { height:100%; background:var(--blue); }
+  .pill { display:inline-block; padding:2px 10px; border-radius:12px; font-size:.75rem; font-weight:500; white-space:nowrap; background:#f1f3f4; color:var(--ink-light); }
+  .pill.in_progress { background:#fef7e0; color:#b06000; }
+  .pill.finalized { background:#e6f4ea; color:#137333; }
+  .pill.rejected { background:#fce8e6; color:var(--red); }
+  .dir-empty { margin:0; padding:16px; color:var(--ink-light); }
+  @media (max-width:900px) { .tiles { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   .account { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
   .account-email { min-width:0; overflow-wrap:anywhere; color:var(--ink); font-size:.875rem; }
   .account-actions { display:flex; flex:none; gap:4px; }
@@ -217,7 +253,7 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose an estuary, a year and a Submission ID, then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click the button above Finalize whole submission in the Review Panel when you finish the parameter; it is named after the parameter under review, for example Finalize Depth, and it finalizes only that parameter. The button then reads Reopen Depth, which makes that parameter yellow again so you can change it and finalize it again. To reopen a different parameter, select it in the Parameter dropdown first. Reopening works at any time, also after the whole submission was finalized, and it only affects that parameter.</li>
+      <li>Open a submission from the list, then pick the parameter to review in the Parameter dropdown. Back to submissions returns to the list. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click the button above Finalize whole submission in the Review Panel when you finish the parameter; it is named after the parameter under review, for example Finalize Depth, and it finalizes only that parameter. The button then reads Reopen Depth, which makes that parameter yellow again so you can change it and finalize it again. To reopen a different parameter, select it in the Parameter dropdown first. Reopening works at any time, also after the whole submission was finalized, and it only affects that parameter.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed. Under the Parameter dropdown, Flags shown on the plot narrows the markers to All flags, Failed only or Suspect only, which also only changes the display.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
@@ -231,14 +267,27 @@
     </ul>
   </section>
   <p id="app-message" class="message" role="status" hidden></p>
+  <section id="directory" class="directory" aria-labelledby="directory-title" hidden>
+    <header class="dir-head">
+      <h1 id="directory-title">Logger review</h1>
+      <div class="dir-account"><span id="directory-email" class="account-email"></span><button id="directory-tour" class="text-button" type="button">Take the tour</button><button id="directory-sign-out" class="text-button" type="button">Sign out</button></div>
+    </header>
+    <div id="dir-tiles" class="tiles" role="group" aria-label="Filter by status"></div>
+    <div class="card dir-card">
+      <div class="dir-scroll">
+        <table id="dir-table" class="dir-table">
+          <thead><tr id="dir-head-row"></tr></thead>
+          <tbody id="dir-body"></tbody>
+        </table>
+      </div>
+      <p id="dir-empty" class="dir-empty" role="status" hidden></p>
+    </div>
+  </section>
   <div id="workspace" class="workspace" data-drawer="">
     <aside id="controls" class="card controls" data-section="data" aria-label="Submission controls">
+      <button id="back-to-directory" type="button">Back to submissions</button>
       <div class="account"><span id="reviewer-email" class="account-email"></span><span class="account-actions"><button id="tour-start" class="text-button" type="button">Take the tour</button><button id="sign-out" class="text-button" type="button">Sign out</button></span></div>
-      <div id="site-year-row" class="row2">
-        <div class="selector-label"><span id="site-dd-label">Estuary</span><div id="site" class="dd"></div></div>
-        <div class="selector-label"><span id="year-dd-label">Year</span><div id="year" class="dd"></div></div>
-      </div>
-      <div id="submission-field" class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
+      <input id="submission" type="hidden">
       <div id="parameter-field" class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
       <fieldset id="flag-filter" class="scope" hidden>
@@ -410,7 +459,7 @@ const resetTests=()=>{shownTests={range:false,spike:false,roc:false,flatline:fal
 resetTests();
 const unitAsk={};
 let loadedSubmission = null;
-let LIST = [];
+let LIST = [];   // the directory rows
 const BLANK = {id:'',meta:{},row_count:0,start:null,end:null,series:{}};
 const currentSubmission = () => D.submissions[$('submission').value] || BLANK;
 const seriesById = id => currentSubmission().series[id];
@@ -1170,7 +1219,7 @@ function makeDropdown(host) {
   trigger.disabled=true;
   return host;
 }
-for (const id of ['site','year','submission','parameter']) makeDropdown($(id));
+makeDropdown($('parameter'));
 for (const event of ['click','focusin']) document.addEventListener(event,e=>{
   for (const d of dropdowns) if (d.isOpen()&&!d.contains(e.target)) d.close();
 });
@@ -1298,7 +1347,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','reject-open','reject-undo','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','reject-open','reject-undo','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list','fails-scope-list','remove-scope-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1321,62 +1370,135 @@ function setLoading(on,label) {
   $('plot-loading').hidden=!on;
   $('plot-card').setAttribute('aria-busy',String(on));
 }
-const siteKey = s => s.siteId||'none';
-function fillChoice(select,items,pick) {
-  populate(select,items,pick);
-  if (items.length) select.value=items.some(([value])=>value===pick)?pick:items[0][0];
-  select.disabled=!items.length;
+// ---- Directory: the first view after sign-in. One row per submission open to this reviewer.
+const STATUS_TILES=[['all','All'],['not_started','Not started'],['in_progress','In progress'],['finalized','Finalized'],['rejected','Rejected']];
+const STATUS_ORDER={not_started:0,in_progress:1,finalized:2,rejected:3};
+const COLUMNS=[
+  ['estuary','Estuary',r=>r.estuaryName||''],
+  ['year','Year',r=>(r.years&&r.years.length?r.years[0]:0)],
+  ['id','Submission ID',r=>Number(r.submissionId)],
+  ['station','Station',r=>(r.station==null?'':r.station)],
+  ['sensor','Sensor',r=>r.sensorType||''],
+  ['parameters','Parameters',null],
+  ['progress','Progress',r=>(r.parameterCount?r.finalizedCount/r.parameterCount:0)],
+  ['status','Status',r=>STATUS_ORDER[r.status]],
+  ['edited','Last edited',r=>r.lastEdited||'']
+];
+let dirStatus='all', dirSort={key:null,dir:1};
+const compareValues=(a,b)=>typeof a==='string'||typeof b==='string'?String(a).localeCompare(String(b),undefined,{numeric:true}):a-b;
+function sortedRows(rows) {
+  const cols=Object.fromEntries(COLUMNS.map(c=>[c[0],c[2]]));
+  const base=(a,b)=>compareValues(cols.estuary(a),cols.estuary(b))||compareValues(cols.year(a),cols.year(b))||compareValues(cols.id(a),cols.id(b));
+  const k=dirSort.key&&cols[dirSort.key];
+  return rows.slice().sort((a,b)=>(k?compareValues(k(a),k(b))*dirSort.dir:0)||base(a,b));
 }
-function renderSites() {
-  const names=new Map();
-  for (const s of LIST) if (s.siteId&&!names.has(s.siteId)) names.set(s.siteId,s.estuaryName||'');
-  const counts={}; for (const n of names.values()) if (n) counts[n]=(counts[n]||0)+1;
-  const sites=new Map();
-  for (const s of LIST) {
-    const k=siteKey(s); if (sites.has(k)) continue;
-    const n=names.get(s.siteId);
-    sites.set(k,!s.siteId?'Unknown site':!n?s.siteId:counts[n]>1?n+' ('+s.siteId+')':n);
-  }
-  fillChoice($('site'),[...sites].sort((a,b)=>a[1]<b[1]?-1:a[1]>b[1]?1:0));
-  renderYears();
+function cell(text) { const td=document.createElement('td'); td.textContent=text; return td; }
+function editedText(v) {
+  if (!v) return '';
+  const d=new Date(v);
+  return isNaN(d.getTime())?String(v):d.toLocaleString([], {dateStyle:'medium', timeStyle:'short'});
 }
-function renderYears() {
-  const site=$('site').value;
-  const years=[...new Set(LIST.filter(s=>siteKey(s)===site).flatMap(s=>s.years||[]))].sort((a,b)=>a-b).map(y=>[String(y),String(y)]);
-  fillChoice($('year'),years,years.length?years[years.length-1][0]:'');
-  renderSubmissionChoices();
+function renderTiles() {
+  const counts={all:LIST.length};
+  for (const r of LIST) counts[r.status]=(counts[r.status]||0)+1;
+  $('dir-tiles').replaceChildren(...STATUS_TILES.map(([key,label])=>{
+    const b=document.createElement('button'), n=document.createElement('span'), l=document.createElement('span');
+    b.type='button'; b.className='tile'; b.id='tile-'+key; b.dataset.status=key;
+    b.setAttribute('aria-pressed',String(dirStatus===key));
+    n.className='tile-count'; n.textContent=String(counts[key]||0); l.className='tile-label'; l.textContent=label;
+    b.appendChild(n); b.appendChild(l);
+    b.onclick=()=>{ dirStatus=key; renderDirectory(); };
+    return b;
+  }));
 }
-function renderSubmissionChoices() {
-  const site=$('site').value, year=Number($('year').value), open=$('submission').value;
-  const shown=$('year').value?LIST.filter(s=>siteKey(s)===site&&(s.years||[]).includes(year)):[];
-  fillChoice($('submission'),shown.map(s=>[s.submissionId,s.submissionId]),open);
-}
-function afterChoice(render) {
-  const before=$('submission').value;
-  render();
-  return $('submission').value!==before?selectSubmission():undefined;
-}
-async function loadSubmissionList() {
-  const items=[];
-  let last=loadToken;   // a later submission load owns the loader, this one then leaves it alone
-  setLoading(true,'Loading submissions');
-  try {
-    for (let offset=0;;offset+=1000) {
-      const data=await api('GET','/submissions?limit=1000&offset='+offset);
-      items.push(...data.items);
-      if (items.length>=data.total||!data.items.length) break;
+function renderHeadRow() {
+  $('dir-head-row').replaceChildren(...COLUMNS.map(([key,label,fn])=>{
+    const th=document.createElement('th'), b=document.createElement('button');
+    b.type='button'; b.textContent=label; b.dataset.column=key;
+    if (!fn) { b.className='plain'; b.disabled=true; th.setAttribute('aria-sort','none'); }
+    else {
+      b.className='sort';
+      const on=dirSort.key===key;
+      th.setAttribute('aria-sort',on?(dirSort.dir===1?'ascending':'descending'):'none');
+      b.onclick=()=>{ dirSort=dirSort.key===key?{key,dir:-dirSort.dir}:{key,dir:1}; renderDirectory(); };
     }
-    LIST=items;
-    if (!items.length) { message('app-message','No submissions available.'); return; }
-    renderSites();
-    setLoading(true,'Loading submissions');
-    last=loadToken+1;
-    await selectSubmission();
+    th.appendChild(b); return th;
+  }));
+}
+function directoryRow(r) {
+  const tr=document.createElement('tr');
+  tr.tabIndex=0; tr.dataset.id=r.submissionId; tr.setAttribute('aria-label','Open submission '+r.submissionId);
+  const open=()=>openSubmission(r.submissionId);
+  tr.onclick=open;
+  tr.onkeydown=e=>{ if (e.key==='Enter'||e.key===' ') { e.preventDefault(); open(); } };
+  const chips=document.createElement('td'), box=document.createElement('div');
+  box.className='chips';
+  for (const p of r.parameters) {
+    const c=document.createElement('span'); c.className='chip'+(p.finalized?' done':''); c.textContent=p.label;
+    c.setAttribute('aria-label',p.label+(p.finalized?', finalized':', not finalized'));
+    box.appendChild(c);
+  }
+  chips.appendChild(box);
+  const prog=document.createElement('td'), wrap=document.createElement('div'), bar=document.createElement('div'), fill=document.createElement('div'), txt=document.createElement('span');
+  wrap.className='progress'; bar.className='progress-bar'; fill.className='progress-fill';
+  fill.style.width=(r.parameterCount?Math.round(100*r.finalizedCount/r.parameterCount):0)+'%';
+  txt.textContent=r.finalizedCount+' of '+r.parameterCount+' finalized';
+  bar.appendChild(fill); wrap.appendChild(bar); wrap.appendChild(txt); prog.appendChild(wrap);
+  const st=document.createElement('td'), pill=document.createElement('span');
+  pill.className='pill '+r.status; pill.textContent=r.statusLabel; st.appendChild(pill);
+  for (const td of [cell(r.estuaryName||''),cell((r.years||[]).join(', ')),cell(r.submissionId),cell(r.station==null?'':String(r.station)),cell(r.sensorType||''),chips,prog,st,cell(editedText(r.lastEdited))]) tr.appendChild(td);
+  return tr;
+}
+function renderDirectory() {
+  renderTiles(); renderHeadRow();
+  const rows=sortedRows(LIST.filter(r=>dirStatus==='all'||r.status===dirStatus));
+  $('dir-body').replaceChildren(...rows.map(directoryRow));
+  $('dir-empty').hidden=rows.length>0;
+  $('dir-empty').textContent=LIST.length?'No submissions with this status.':'No submissions available.';
+}
+async function loadDirectory() {
+  $('dir-empty').hidden=false; $('dir-empty').textContent='Loading submissions';
+  try {
+    const data=await api('GET','/my-submissions');
+    LIST=data.items;
   } catch (err) {
+    LIST=[]; renderDirectory(); $('dir-empty').hidden=false; $('dir-empty').textContent='';
     message('app-message',err.message,true);
     return;
-  } finally { if (loadToken===last) setLoading(false); }
+  }
+  renderDirectory();
 }
+function showView(view) {
+  $('directory').hidden=view!=='directory'; $('workspace').hidden=view!=='review';
+  if (view==='directory') { $('instructions').hidden=true; $('instructions-toggle').setAttribute('aria-expanded','false'); closeReject(); }
+}
+const directoryUrl=()=>LR_BASE+'/logger-review';
+function pushUrl(url) { if (typeof history!=='undefined'&&history.pushState) history.pushState({},'',url); }
+async function openSubmission(id,push=true) {
+  message('app-message','');
+  $('submission').value=String(id);
+  showView('review');
+  if (push) pushUrl(directoryUrl()+'?submission='+encodeURIComponent(id));
+  await selectSubmission();
+  maybeStartTour('review');
+}
+async function showDirectory(push=true) {
+  const id=loadedSubmission||$('submission').value;
+  loadToken++; setLoading(false);
+  if (id) await flushSave(id);
+  $('submission').value=''; loadedSubmission=null; closeParameterOptions();
+  message('app-message','');
+  showView('directory');
+  if (push) pushUrl(directoryUrl());
+  await loadDirectory();
+  maybeStartTour('directory');
+}
+function routeFromUrl(push) {
+  const m=/[?&]submission=(\d+)/.exec(typeof location!=='undefined'&&location.search||'');
+  return m?openSubmission(m[1],false):showDirectory(false);
+}
+$('back-to-directory').onclick=()=>showDirectory(true);
+if (typeof window!=='undefined'&&typeof window.addEventListener==='function') window.addEventListener('popstate',()=>routeFromUrl());
 function buildEditor(id) {
   const series=seriesById(id);
   const editor=document.createElement('div'); editor.className='editor';
@@ -1584,9 +1706,6 @@ function draw() {
   const seq=++drawSeq;
   enqueue(()=>seq===drawSeq?renderPlot():undefined);
 }
-$('submission').onchange=selectSubmission;
-$('site').onchange=()=>afterChoice(renderYears);
-$('year').onchange=()=>afterChoice(renderSubmissionChoices);
 $('parameter').onchange=()=>{reviewChoice[$('submission').value]=$('parameter').value;syncReview();};
 $('unit-yes').onchange=()=>{ if ($('unit-yes').checked) chooseUnitMode(true); };
 $('unit-no').onchange=()=>{ if ($('unit-no').checked) chooseUnitMode(false); };
@@ -1643,16 +1762,21 @@ for (const name of ['controls','review']) $(name+'-toggle').onclick=()=>setDrawe
 $('instructions-toggle').onclick=e=>{const open=$('instructions').hidden;$('instructions').hidden=!open;e.currentTarget.setAttribute('aria-expanded',String(open));};
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('reject-dialog').hidden){closeReject();return;}if(!$('parameter-options').hidden){closeParameterOptions(true);return;}setDrawer('');$('instructions').hidden=true;$('instructions-toggle').setAttribute('aria-expanded','false');}});
 setReviewBusy(false);
-$('reviewer-email').textContent=LR_EMAIL;
-$('sign-out').onclick=()=>{
+$('reviewer-email').textContent=LR_EMAIL; $('directory-email').textContent=LR_EMAIL;
+$('sign-out').onclick=$('directory-sign-out').onclick=()=>{
   fetch(LR_BASE+'/logger-review/api/logout',{method:'POST'}).catch(()=>{}).then(()=>{if(typeof location!=='undefined')location.href=LR_BASE+'/logger-review';});
 };
 // Guided tour (Driver.js, served from static). Starts once per browser after the first load; Take the tour replays it.
-const TOUR_KEY='empa.logger-review.tour.v1';
+const TOUR_KEY='empa.logger-review.tour.v1', DIRECTORY_TOUR_KEY='empa.logger-review.directory-tour.v1';
+const DIRECTORY_TOUR_STEPS=[
+  {id:null,title:'Welcome to Logger Review',text:'This is your list of logger submissions. Use Next and Back to move, or close it any time. Take the tour, at the top right, plays it again.'},
+  {id:'dir-tiles',title:'Status tiles',text:'Each tile counts your submissions by status: Not started, In progress, Finalized and Rejected. Click a tile to show only those submissions, and All to show every one.'},
+  {id:'dir-table',title:'Your submissions',text:'Click a column heading to sort. Green parameter chips are finalized and grey ones are not. Click a row to open that submission for review.'},
+  {id:'directory-tour',title:'Replay the tour',text:'Click Take the tour to see this again.'}
+];
 const TOUR_STEPS=[
   {id:null,title:'Welcome to Logger Review',text:'This short tour shows how to review a logger submission. Use Next and Back to move, or close it any time. Take the tour, at the top left, plays it again.'},
-  {id:'site-year-row',area:'controls',title:'Pick an estuary and year',text:'Estuary and Year narrow the list to the submissions with readings at that place and time.'},
-  {id:'submission-field',area:'controls',title:'Pick a submission',text:'Submission ID opens one logger submission. Its readings are plotted in the middle.'},
+  {id:'back-to-directory',area:'controls',title:'Back to submissions',text:'Return to your list of submissions to open another one. Your changes are saved first.'},
   {id:'parameter-field',area:'controls',title:'Parameter under review',text:'Pick the parameter to review. The QC tests, thresholds and unit question follow this parameter.'},
   {id:'test-toggles',area:'controls',title:'QC tests on the plot',text:'Range, Spike, Rate of change and Flatline. Circles are suspect readings and crosses are failed readings, colored by test. These toggles only show or hide the markers. They never change the limits or what is removed.'},
   {id:'flag-filter',area:'controls',title:'Failed or suspect flags',text:'Show All flags, only the failed ones, or only the suspect ones. This only changes what the plot shows.'},
@@ -1672,16 +1796,18 @@ let tour=null;
 function tourLib() { const d=typeof window!=='undefined'&&window.driver; return d&&d.js&&typeof d.js.driver==='function'?d.js.driver:null; }
 function shownForTour(el) { return !!el&&!el.hidden&&!(typeof el.closest==='function'&&el.closest('[hidden]')); }
 function narrowLayout() { return typeof window!=='undefined'&&typeof window.matchMedia==='function'&&window.matchMedia('(max-width:900px)').matches; }
+let tourKind='review';
 function tourSteps() {
-  return TOUR_STEPS.filter(s=>!s.id||shownForTour($(s.id))).map(s=>({
+  return (tourKind==='directory'?DIRECTORY_TOUR_STEPS:TOUR_STEPS).filter(s=>!s.id||shownForTour($(s.id))).map(s=>({
     element:s.id?$(s.id):undefined, area:s.area||'',
     popover:{title:s.title,description:s.text,side:s.area==='review'?'left':s.area==='controls'?'right':'bottom',align:'start'}
   }));
 }
-function markTourSeen() { try { localStorage.setItem(TOUR_KEY,'1'); } catch (e) {} }
-function tourSeen() { try { return localStorage.getItem(TOUR_KEY)==='1'; } catch (e) { return false; } }
-function startTour() {
+function markTourSeen() { try { localStorage.setItem(tourKind==='directory'?DIRECTORY_TOUR_KEY:TOUR_KEY,'1'); } catch (e) {} }
+function tourSeen(kind) { try { return localStorage.getItem(kind==='directory'?DIRECTORY_TOUR_KEY:TOUR_KEY)==='1'; } catch (e) { return false; } }
+function startTour(kind) {
   const make=tourLib(); if (!make||loading||tour) return false;
+  tourKind=kind==='directory'?'directory':'review';
   const steps=tourSteps();
   tour=make({
     steps, showProgress:true, progressText:'{'+'{current}} of {'+'{total}}', popoverClass:'lr-tour',
@@ -1696,9 +1822,13 @@ function startTour() {
   tour.drive();
   return true;
 }
-function maybeStartTour() { if (!tourSeen()&&LIST.length&&loadedSubmission) startTour(); }
-$('tour-start').onclick=()=>startTour();
-loadSubmissionList().then(maybeStartTour);
+function maybeStartTour(kind) {
+  const ready=kind==='directory'?LIST.length&&!$('directory').hidden:loadedSubmission;
+  if (ready&&!tourSeen(kind)) startTour(kind);
+}
+$('tour-start').onclick=()=>startTour('review');
+$('directory-tour').onclick=()=>startTour('directory');
+routeFromUrl();
 </script>
 </body>
 </html>

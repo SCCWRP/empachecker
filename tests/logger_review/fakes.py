@@ -89,6 +89,28 @@ class FakeStore:
                         "first_ts": min(stamps), "last_ts": max(stamps)}
         return out
 
+    def submission_directory(self, ids):
+        from proj.logger_review_lib.series import PARAMS
+        self.directory_calls = getattr(self, "directory_calls", 0) + 1
+        out = {}
+        for sid, info in self.submission_sites(ids).items():
+            rows = self.raw[sid]
+            stations = [r.get("stationno") for r in rows if r.get("stationno") is not None]
+            has = lambda p: any(r.get("raw_" + p) not in (None, -88) for r in rows)
+            out[sid] = {**info, "station": max(set(stations), key=stations.count) if stations else None,
+                        "parameters": [p for p in PARAMS if has(p)]}
+        return out
+
+    def directory_reviews(self, ids, reviewer=DEFAULT_REVIEWER):
+        self._need_tables()
+        out = {}
+        for sid in ids:
+            r = self.reviews.get((sid, reviewer))
+            if r:
+                out[sid] = {"status": r["status"], "lastEdited": r.get("updatedDate"),
+                            "reviewedParameters": list(r.get("reviewedParameters") or [])}
+        return out
+
     def submission_exists(self, sid):
         return any(str(r["samplecollectiontimestamp"]) >= MIN_DATA_DATE for r in self.raw.get(sid, []))
 

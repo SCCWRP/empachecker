@@ -10,8 +10,7 @@ const routes = (method, url) => {
   return { status: 200, json: { submission: payload, review: { exists: true, status: 'draft', notes: '', removeFails: kase.removeFails, removeFailsParameters: kase.removeFailsParameters || null, removedPeriods: kase.removedPeriods, keptPeriods: kase.keptPeriods, thresholds: kase.thresholds } } };
 };
 (async () => {
-  const app = boot(routes); await sleep(50);
-  app.ids.submission.value = sid; await app.ids.submission.onchange(); await sleep(20);
+  const app = boot(routes, { search: '?submission=' + sid }); await sleep(70);
   const out = app.get(`(() => {
     const out = {};
     const entries = Object.entries(currentSubmission().series);

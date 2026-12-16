@@ -287,6 +287,10 @@ SQL_GET_PERIODS = (f"SELECT period_type, period_start, period_end, parameters, n
 SQL_GET_PERIODS_UNOWNED = SQL_GET_PERIODS.replace(" AND owner_email = :owner", "", 1)
 GET_REVIEW = _variants(SQL_GET_REVIEW, _read_without_owner)
 GET_PERIODS = _variants(SQL_GET_PERIODS, _read_without_owner)
+# The reviewer's own review rows for the directory: no thresholds, periods or notes, so it stays a small read.
+SQL_DIRECTORY_REVIEWS = f"""SELECT submissionid, status, reviewed_parameters, last_edited_date
+        FROM {REVIEW} WHERE submissionid = ANY(CAST(:ids AS bigint[])) AND owner_email = :owner"""
+DIRECTORY_REVIEWS = _variants(SQL_DIRECTORY_REVIEWS, _read_without_owner)
 
 
 def _scope_list(v):
@@ -394,6 +398,58 @@ class Store:
                       LEFT JOIN names ON names.siteid = top_site.siteid""")
         with self.engine.connect() as c:
             return {int(r["submissionid"]): dict(r) for r in c.execute(sql, {"ids": [int(i) for i in ids]}).mappings()}
+
+    def submission_directory(self, ids):
+        """{submissionid: {siteid, estuaryname, sensortype, station, first_ts, last_ts, parameters}} for the directory.
+
+        Same site, sensor type and span rules as submission_sites, plus the most common station number and
+        parameters: the raw parameter names that have at least one real reading (not null and not -88). It
+        aggregates the raw rows of the ids in the database (two passes through the submissionid index) and
+        returns one small row per submission, so no readings travel to the app. Call it with the ids of one
+        directory, not thousands, and cache the result: raw readings of a submission do not change."""
+        from .series import PARAMS
+        flags = ", ".join(f"coalesce(bool_or(raw_{p} IS NOT NULL AND raw_{p} <> -88), false) AS has_{p}" for p in PARAMS)
+        sql = text(f"""
+            WITH span AS (
+              SELECT submissionid, min(samplecollectiontimestamp) AS first_ts, max(samplecollectiontimestamp) AS last_ts,
+                     mode() WITHIN GROUP (ORDER BY sensortype) AS sensortype,
+                     mode() WITHIN GROUP (ORDER BY stationno) AS station, {flags}
+              FROM {RAW} WHERE submissionid = ANY(CAST(:ids AS bigint[])) GROUP BY submissionid),
+            per_site AS (SELECT submissionid, siteid, count(*) AS n FROM {RAW}
+                         WHERE submissionid = ANY(CAST(:ids AS bigint[])) AND siteid IS NOT NULL GROUP BY submissionid, siteid),
+            top_site AS (SELECT DISTINCT ON (submissionid) submissionid, siteid FROM per_site ORDER BY submissionid, n DESC, siteid),
+            names AS (SELECT siteid, min(estuaryname) AS estuaryname FROM sde.search
+                      WHERE siteid IN (SELECT siteid FROM top_site) GROUP BY siteid)
+            SELECT span.*, top_site.siteid, names.estuaryname
+            FROM span LEFT JOIN top_site ON top_site.submissionid = span.submissionid
+                      LEFT JOIN names ON names.siteid = top_site.siteid""")
+        out = {}
+        with self.engine.connect() as c:
+            for r in c.execute(sql, {"ids": [int(i) for i in ids]}).mappings():
+                r = dict(r)
+                r["parameters"] = [p for p in PARAMS if r.pop("has_" + p)]
+                out[int(r["submissionid"])] = r
+        return out
+
+    def directory_reviews(self, ids, reviewer=None):
+        """{submissionid: {status, reviewedParameters, lastEdited}} of the reviewer's own review rows for the ids.
+        Submissions the reviewer never saved are absent. reviewedParameters is [] while that column is missing."""
+        return self._attempt(lambda reviewed, owner, scope: self._directory_reviews(ids, reviewer, reviewed, owner, scope))
+
+    def _directory_reviews(self, ids, reviewer, with_column, with_owner, with_scope=True):
+        params = {"ids": [int(i) for i in ids]}
+        if with_owner:
+            params["owner"] = reviewer
+        with _guard(), self.engine.connect() as c:
+            rows = c.execute(text(DIRECTORY_REVIEWS[(with_column, with_owner, with_scope)]), params).mappings().all()
+        out = {}
+        for r in rows:
+            reviewed = r["reviewed_parameters"] if with_column else None
+            if isinstance(reviewed, str):
+                reviewed = json.loads(reviewed)
+            out[int(r["submissionid"])] = {"status": r["status"], "lastEdited": _iso(r["last_edited_date"]),
+                                           "reviewedParameters": [k for k in (reviewed or []) if isinstance(k, str)]}
+        return out
 
     def submission_exists(self, sid):
         """True when the submission has a reading on or after MIN_DATA_DATE (the same rule as the list)."""

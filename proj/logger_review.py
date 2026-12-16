@@ -370,6 +370,67 @@ def list_submissions():
     return jsonify({"items": items, "total": total, "limit": limit, "offset": offset})
 
 
+# What the directory table shows for every status. needs_another_qa has no tile of its own: the reviewer already
+# decided, but another QA is pending and the reviewer can still reopen it, so it is "In progress" in the directory.
+DIRECTORY_STATUS = {"not_reviewed": "not_started", "draft": "in_progress", "needs_another_qa": "in_progress",
+                    "finalized": "finalized", "rejected": "rejected"}
+DIRECTORY_LABEL = {"not_started": "Not started", "in_progress": "In progress", "finalized": "Finalized", "rejected": "Rejected"}
+DIRECTORY_CACHE_SECONDS = 5 * 60
+_dir_lock = threading.Lock()
+_dir_cache = {}   # submission id -> (cached at, info from Store.submission_directory); raw readings of a submission do not change
+
+
+def series_parameter(key):
+    """The parameter of a series key "siteid|stationno|sensortype|sensorid|parameter|unit"."""
+    parts = str(key).split("|")
+    return parts[-2] if len(parts) >= 2 else None
+
+
+def directory_info(st, ids):
+    """Submission info for the directory, from a per process cache, reading the database only for ids not cached."""
+    now_ = time.time()
+    with _dir_lock:
+        fresh = {i: v[1] for i, v in _dir_cache.items() if i in ids and now_ - v[0] <= DIRECTORY_CACHE_SECONDS}
+    missing = [i for i in ids if i not in fresh]
+    if missing:
+        got = st.submission_directory(missing)
+        with _dir_lock:
+            for i, info in got.items():
+                _dir_cache[i] = (now_, info)
+        fresh.update(got)
+    return fresh
+
+
+@logger_review.get("/logger-review/api/my-submissions")
+def my_submissions():
+    """Everything the directory table needs for the signed-in reviewer, in two database reads: the submissions'
+    site, station, sensor, years and parameters (aggregated in the database, cached), and the reviewer's own review rows."""
+    user = reviewer_or_401()
+    ids = review_ids()
+    ids = eligible_ids() if ids is None else sorted(ids, reverse=True)
+    st = store()
+    info = directory_info(st, ids) if ids else {}
+    reviews = st.directory_reviews(ids, user) if ids else {}
+    items = []
+    for sid in ids:
+        sp = info.get(sid)
+        if sp is None:
+            continue   # no raw rows
+        rv = reviews.get(sid)
+        status = DIRECTORY_STATUS.get(rv["status"], "in_progress") if rv else "not_started"
+        done = {series_parameter(k) for k in (rv or {}).get("reviewedParameters", [])}
+        params = [{"key": p, "label": sr.LABELS.get(p, p), "finalized": status == "finalized" or p in done}
+                  for p in sp["parameters"]]
+        items.append({"submissionId": str(sid), "estuaryName": sp.get("estuaryname"), "siteId": sp.get("siteid"),
+                      "station": sp.get("station"), "sensorType": sp.get("sensortype"),
+                      "years": reading_years(sp.get("first_ts"), sp.get("last_ts")),
+                      "parameters": params, "parameterCount": len(params),
+                      "finalizedCount": sum(1 for p in params if p["finalized"]),
+                      "status": status, "statusLabel": DIRECTORY_LABEL[status], "decision": rv["status"] if rv else None,
+                      "lastEdited": rv["lastEdited"] if rv else None})
+    return jsonify({"items": items, "total": len(items)})
+
+
 def allowed_units():
     """{parameter: [allowed units]} for the unit selector. Empty when the lookup tables cannot be read,
     and then the selector offers only the recorded unit."""

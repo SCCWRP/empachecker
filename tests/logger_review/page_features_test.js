@@ -13,8 +13,8 @@ const baseReview = { exists: true, status: 'draft', notes: '', removeFails: fals
 function makeRoutes(state) {
   state.review = state.review || { ...baseReview };
   return (method, url, body) => {
-    if (method === 'GET' && url.startsWith('/logger-review/api/submissions?')) {
-      return { status: 200, json: { total: 1, items: [{ submissionId: SID, siteId: 'S1', estuaryName: 'Pajaro', sensorType: 'ctd', years: [2025], status: 'draft', statusLabel: 'Draft' }] } };
+    if (method === 'GET' && url === '/logger-review/api/my-submissions') {
+      return { status: 200, json: { total: 1, items: [{ submissionId: SID, estuaryName: 'Pajaro', siteId: 'S1', station: 1, sensorType: 'ctd', years: [2025], parameters: [], parameterCount: 0, finalizedCount: 0, status: 'in_progress', statusLabel: 'In progress', lastEdited: null }] } };
     }
     if (method === 'GET' && /related-removals$/.test(url)) return { status: 200, json: { items: state.related || [] } };
     if (method === 'GET') return { status: 200, json: { submission: payload(SID), review: state.review } };
@@ -31,7 +31,7 @@ const puts = app => app.calls.filter(c => c.method === 'PUT');
 const posts = app => app.calls.filter(c => c.method === 'POST');
 const lastPut = app => puts(app)[puts(app).length - 1].body;
 const json = v => JSON.parse(JSON.stringify(v));
-const open = async (state = {}) => { const app = boot(makeRoutes(state)); await sleep(60); return app; };
+const open = async (state = {}) => { const app = boot(makeRoutes(state), { search: '?submission=1770678690' }); await sleep(60); return app; };
 const seriesOf = (app, parameter) => app.get(`Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='${parameter}')`);
 // 1 when the plotted line of this parameter has a removed reading, as plotSpec draws it
 const removedCount = (app, parameter) => app.get(`(() => { const [id,s]=Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='${parameter}'); const y=plotSpec([[id,s]]).traces[0].y; return y.filter((v,i)=>v===null&&s.x[i]!==null).length; })()`);
@@ -364,7 +364,7 @@ const ok = name => { passed++; console.log('ok', name); };
     // multi sensor submissions cannot be decided, so they cannot be rejected either
     const state = { review: { ...baseReview } };
     const routes = makeRoutes(state);
-    const multi = boot((m, u, b) => { const r = routes(m, u, b); if (m === 'GET' && /submissions\/\d+$/.test(u) && r.json && r.json.submission) r.json = { ...r.json, submission: { ...r.json.submission, meta: { ...r.json.submission.meta, more: 1 } } }; return r; });
+    const multi = boot((m, u, b) => { const r = routes(m, u, b); if (m === 'GET' && /submissions\/\d+$/.test(u) && r.json && r.json.submission) r.json = { ...r.json, submission: { ...r.json.submission, meta: { ...r.json.submission.meta, more: 1 } } }; return r; }, { search: '?submission=1770678690' });
     await sleep(60);
     assert.equal(multi.ids['reject-open'].disabled, true);
     multi.ids['reject-open'].onclick(); assert.equal(multi.ids['reject-dialog'].hidden, true);

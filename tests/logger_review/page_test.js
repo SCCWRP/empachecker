@@ -4,6 +4,7 @@ const { boot, sleep, html, assert } = require('./page_harness');
 const dir = process.argv[2];
 const payload = id => JSON.parse(fs.readFileSync(path.join(dir, 'payload_' + id + '.json'), 'utf8'));
 const IDS = ['1770678690', '1770672364', '1729879198'];
+const DIRECTORY = id => ({ submissionId: id, estuaryName: 'Bolsa Chica', siteId: 'S1', station: 2, sensorType: 'troll', years: [2024], parameters: [{ key: 'depth', label: 'raw_depth', finalized: true }, { key: 'ph', label: 'raw_ph', finalized: false }], parameterCount: 2, finalizedCount: 1, status: 'in_progress', statusLabel: 'In progress', lastEdited: '2026-12-01T10:00:00+00:00' });
 const emptyReview = { exists: false, status: 'draft', notes: '', removeFails: false, removedPeriods: [], keptPeriods: [], reviewedParameters: [], thresholds: null };
 const FIRST_KEYS = Object.keys(payload('1770678690').series);
 // the default review of the fake server has every parameter of the first submission reviewed
@@ -14,6 +15,7 @@ function makeRoutes(state) {
     if (method === 'GET' && url.startsWith('/logger-review/api/submissions?')) {
       return { status: 200, json: { total: (state.items || IDS).length, items: (state.items || IDS.map(id => ({ submissionId: id, siteId: 'S1', estuaryName: 'Bolsa Chica', sensorType: 'troll', years: [2024] }))).map(it => ({ ...it, status: state.statuses?.[it.submissionId] || 'not_reviewed', statusLabel: state.labels?.[it.submissionId] || 'Not reviewed' })) } };
     }
+    if (method === 'GET' && url === '/logger-review/api/my-submissions') return { status: 200, json: { total: (state.items || IDS).length, items: (state.items || IDS.map(id => DIRECTORY(id))).map(it => ({ ...DIRECTORY(it.submissionId), ...it })) } };
     const rel = url.match(/^\/logger-review\/api\/submissions\/(\d+)\/related-removals$/);
     if (method === 'GET' && rel) {
       if (state.relatedError) return { status: state.relatedError, json: { error: { message: 'Related removals failed.' } } };
@@ -45,8 +47,8 @@ const lineText = app => { const b = app.ids['review-message']; return b.textCont
 const puts = app => app.calls.filter(c => c.method === 'PUT');
 const posts = app => app.calls.filter(c => c.method === 'POST');
 // the first submission opens by itself, so only another id needs a choice
-const choose = async (app, id) => { app.ids.submission.value = id; await app.ids.submission.onchange(); };
-const bootOpen = async (routes, id = '1770678690') => { const app = boot(routes); await sleep(50); if (app.ids.submission.value !== id) { await choose(app, id); await sleep(20); } return app; };
+const choose = async (app, id) => { await app.get("openSubmission('" + id + "')"); };
+const bootOpen = async (routes, id = '1770678690') => { const app = boot(routes, { search: '?submission=' + id }); await sleep(50); return app; };
 let passed = 0;
 const ok = (name) => { passed++; console.log('ok', name); };
 
@@ -59,51 +61,35 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(html.includes('/plotly.min.js') && !html.includes('cdn.jsdelivr') && !html.includes('zoom-reset'));
   ok('page has no localStorage, locally, CDN plotly');
 
-  // A slow list request must explain the wait and prevent an empty selection.
+  // A slow directory request shows the wait, never the review view, and the table appears when it arrives.
   let finishList;
   const pendingList = new Promise(resolve => { finishList=resolve; });
   const pendingRoutes=makeRoutes({});
-  const loadingApp=boot((method,url,body)=>url.includes('/submissions?')?pendingList:pendingRoutes(method,url,body));
-  assert.equal(loadingApp.ids.submission.disabled,true);
-  assert.equal(loadingApp.ids['plot-loading'].hidden,false);
-  assert.equal(loadingApp.ids['plot-loading-text'].textContent,'Loading submissions');
-  assert.equal(loadingApp.ids['plot-card'].attrs['aria-busy'],'true');
-  assert.equal(loadingApp.ids.submission.options.length,0);
-  finishList(pendingRoutes('GET','/logger-review/api/submissions?limit=1000&offset=0'));
+  const loadingApp=boot((method,url,body)=>url==='/logger-review/api/my-submissions'?pendingList:pendingRoutes(method,url,body));
+  assert.equal(loadingApp.ids.directory.hidden,false);
+  assert.equal(loadingApp.ids.workspace.hidden,true);
+  assert.equal(loadingApp.ids['dir-empty'].hidden,false);
+  assert.equal(loadingApp.ids['dir-empty'].textContent,'Loading submissions');
+  assert.equal(loadingApp.ids['dir-body'].children.length,0);
+  finishList(pendingRoutes('GET','/logger-review/api/my-submissions'));
   await sleep(50);
-  assert.equal(loadingApp.ids.submission.options.length,3);   // 3 submissions of the autoselected site and year
-  assert.equal(loadingApp.ids.submission.disabled,false);
-  assert.equal(loadingApp.ids['plot-loading'].hidden,true);
-  assert.equal(loadingApp.ids['plot-card'].attrs['aria-busy'],'false');
-  let finishDetail;
-  const detailPending=new Promise(resolve=>{finishDetail=resolve;});
-  const loadingDetail=boot((method,url,body)=>/submissions\/\d+$/.test(url)?detailPending:pendingRoutes(method,url,body));
-  await sleep(20);
-  assert.equal(loadingDetail.ids.submission.value,'1770678690');
-  assert.equal(loadingDetail.ids.submission.options.length,3);
-  assert.equal(loadingDetail.ids['plot-loading'].hidden,false);
-  assert.equal(loadingDetail.ids['plot-loading-text'].textContent,'Loading submission 1770678690');
-  assert.equal(loadingDetail.ids['app-message'].textContent,'');
-  finishDetail(pendingRoutes('GET','/logger-review/api/submissions/1770678690'));
-  await sleep(50);
-  assert.equal(loadingDetail.ids['app-message'].textContent,'');
-  assert.equal(loadingDetail.ids['plot-loading'].hidden,true);
+  assert.equal(loadingApp.ids['dir-body'].children.length,3);
+  assert.equal(loadingApp.ids['dir-empty'].hidden,true);
+  assert.equal(loadingApp.calls.filter(c=>/submissions\/\d+$/.test(c.url)).length,0,'the directory opens no submission by itself');
   const failedList=boot(()=>({status:503,json:{error:{message:'Submissions could not be loaded.'}}}));
   await sleep(20);
-  assert.equal(failedList.ids['plot-loading'].hidden,true);
-  assert.equal(failedList.ids.submission.disabled,true);
   assert.equal(failedList.ids['app-message'].textContent,'Submissions could not be loaded.');
+  assert.equal(failedList.ids['dir-body'].children.length,0);
   assert.equal(failedList.calls.length,1);
   const emptyList=boot(()=>({status:200,json:{items:[],total:0}}));
   await sleep(20);
-  assert.equal(emptyList.ids['plot-loading'].hidden,true);
-  assert.equal(emptyList.ids.submission.disabled,true);
-  assert.equal(emptyList.ids['app-message'].textContent,'No submissions available.');
-  ok('submission list loading, success, empty and error states');
+  assert.equal(emptyList.ids['dir-empty'].textContent,'No submissions available.');
+  assert.equal(emptyList.ids['dir-empty'].hidden,false);
+  ok('directory loading, success, empty and error states');
 
   // The plot loader disables every control except Sign out and Instructions, then restores each one exactly.
   {
-    const STATIC = ['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+    const STATIC = ['parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
     const st = { statuses: {}, labels: {} };
     const hold = {};
     const routes = makeRoutes(st);
@@ -120,8 +106,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const staticBefore = STATIC.map(id => [id, a.ids[id].disabled]);
     // switching submission shows the loader with the new id and disables everything
     let release; hold.gate = new Promise(r => { release = r; });
-    a.ids.submission.value = '1770672364';
-    const pending = a.ids.submission.onchange();
+    const pending = a.get("openSubmission('1770672364')");
     await sleep(10);
     assert.equal(a.ids['plot-loading'].hidden, false);
     assert.equal(a.ids['plot-loading-text'].textContent, 'Loading submission 1770672364');
@@ -139,7 +124,6 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(a.get('loadedSubmission'), '1770672364');
     hold.gate = null;
     // controls whose state the page recomputes (dropdowns, finalize) are right for the new submission
-    assert.equal(a.ids.submission.disabled, false);
     assert.equal(a.ids.finalize.disabled, a.get("unreviewed('1770672364').length>0||isMultiSensor('1770672364')"));
     assert.equal(a.ids.notes.disabled, false);
 
@@ -156,16 +140,15 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert(staticBefore.length && reviewParam);
     ok('loader shows, disables every control, ignores plot input and restores exact states');
 
-    // initial load: everything disabled and the loader reads Loading submissions
+    // opening by URL: everything disabled while the submission loads
     let finish; const pend = new Promise(r => { finish = r; });
-    const initial = boot((m, u, b) => u.includes('/submissions?') ? pend : routes(m, u, b));
-    for (const id of STATIC) assert.equal(initial.ids[id].disabled, true, id + ' disabled during list load');
+    const initial = boot((m, u, b) => /submissions\/\d+$/.test(u) ? pend : routes(m, u, b), { search: '?submission=1770678690' });
+    await sleep(10);
+    for (const id of STATIC) assert.equal(initial.ids[id].disabled, true, id + ' disabled during load');
     assert.equal(initial.ids['sign-out'].disabled, false);
-    finish(routes('GET', '/logger-review/api/submissions?limit=1000&offset=0'));
+    finish(routes('GET', '/logger-review/api/submissions/1770678690'));
     await sleep(50);
     assert.equal(initial.ids['plot-loading'].hidden, true);
-    assert.equal(initial.ids.site.disabled, false);
-    assert.equal(initial.ids.submission.disabled, false);
     assert.equal(initial.ids.notes.disabled, false);
 
     // an error clears the loader, restores controls and shows the error message
@@ -173,18 +156,15 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const failing = await bootOpen(routes, '1770678690').catch(e => e);
     assert.equal(failing.ids['plot-loading'].hidden, true);
     assert.equal(failing.ids['app-message'].textContent, 'Submission is too large.');
-    assert.equal(failing.ids.site.disabled, false);
-    assert.equal(failing.ids.submission.disabled, false);
     st.getError = 0;
     ok('initial load disables controls, error clears the loader and shows the message');
 
     // overlapping loads: the loader stays up until the latest one finishes
     const gates = {};
-    const overlap = boot((m, u, b) => { const x = u.match(/submissions\/(\d+)$/); if (x && m === 'GET') return new Promise(r => { gates[x[1]] = () => r(routes(m, u, b)); }); return routes(m, u, b); });
+    const overlap = boot((m, u, b) => { const x = u.match(/submissions\/(\d+)$/); if (x && m === 'GET') return new Promise(r => { gates[x[1]] = () => r(routes(m, u, b)); }); return routes(m, u, b); }, { search: '?submission=1770678690' });
     await sleep(20);
     assert.equal(overlap.ids['plot-loading-text'].textContent, 'Loading submission 1770678690');
-    overlap.ids.submission.value = '1770672364';
-    const second = overlap.ids.submission.onchange();
+    const second = overlap.get("openSubmission('1770672364')");
     await sleep(5);
     assert.equal(overlap.ids['plot-loading-text'].textContent, 'Loading submission 1770672364');
     gates['1770678690'](); await sleep(20);
@@ -194,69 +174,73 @@ const ok = (name) => { passed++; console.log('ok', name); };
     gates['1770672364'](); await second; await sleep(20);
     assert.equal(overlap.ids['plot-loading'].hidden, true);
     assert.equal(overlap.get('loadedSubmission'), '1770672364');
-    assert.equal(overlap.ids.submission.disabled, false);
     ok('overlapping loads keep the loader until the latest finishes');
   }
 
-  // load list and first submission
+  // load the directory and open the first submission by clicking its row
   let state = { statuses: { '1770672364': 'finalized' }, labels: { '1770672364': 'Finalized' } };
   let app = await bootOpen(makeRoutes(state));
-  assert.deepEqual(app.ids.submission.options.map(o => o.text), ['1770678690', '1770672364', '1729879198']);
   assert.equal(app.get("$('submission').value"), '1770678690');
   assert(app.get('Object.keys(D.submissions)').includes('1770678690'));
   assert.equal(lineText(app), 'All parameters finalized. Finalize whole submission.');
   assert.equal(app.ids.finalize.disabled, false);
-  ok('submission list with status, payload loaded from API');
+  ok('submission opened from the URL, payload loaded from API');
 
-
-  // Site, Year, Status and Submission dropdowns
-  const MIX = [
-    { submissionId: '1770678690', siteId: 'CC-PAJ', estuaryName: 'Pajaro River', sensorType: 'troll', years: [2025, 2026] },
-    { submissionId: '1770672364', siteId: 'CC-PAJ', estuaryName: 'Pajaro River', sensorType: 'ctd', years: [2024] },
-    { submissionId: '1729879198', siteId: 'CC-CAR', estuaryName: 'Carmel River', sensorType: 'troll', years: [2024] },
-    { submissionId: '1', siteId: 'XX-1', estuaryName: null, sensorType: null, years: [2024] }];
-  state = { items: MIX, statuses: { '1770672364': 'finalized', '1': 'draft' }, labels: { '1770672364': 'Finalized', '1': 'Draft' } };
-  app = boot(makeRoutes(state)); await sleep(50);
-  const texts = id => app.ids[id].options.map(o => o.text), vals = id => app.ids[id].options.map(o => o.value);
-  const opened = () => app.calls.filter(c => /submissions\/\d+$/.test(c.url)).map(c => c.url.split('/').pop());
-  // first load: first site, its newest year, its first submission, opened
-  assert.deepEqual(texts('site'), ['Carmel River', 'Pajaro River', 'XX-1']);
-  assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024');
-  assert.deepEqual(texts('submission'), ['1729879198']);
-  assert.equal(app.get('loadedSubmission'), '1729879198'); assert.deepEqual(opened(), ['1729879198']);
-  // duplicate estuary names show the siteid, and the label reads Estuary
-  assert(/<span id="site-dd-label">Estuary<\/span><div id="site" class="dd">/.test(html) && !/>Site </.test(html));
-  assert.deepEqual(app.get("(()=>{const o=LIST.slice();LIST.length=0;LIST.push({submissionId:'a',siteId:'B2',estuaryName:'Bay',years:[2024]},{submissionId:'b',siteId:'A1',estuaryName:'Bay',years:[2024]},{submissionId:'c',siteId:'Z9',estuaryName:'Alpha',years:[2024]},{submissionId:'d',years:[2024]});renderSites();const r=Array.from($('site').options,x=>x.text);LIST.length=0;o.forEach(x=>LIST.push(x));renderSites();return r;})()"), ['Alpha', 'Bay (A1)', 'Bay (B2)', 'Unknown site']);
-  // changing site picks its newest year and first submission and opens it
-  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); await sleep(30);
-  assert.deepEqual(vals('year'), ['2024', '2025', '2026']); assert.equal(app.ids.year.value, '2026');
-  assert.deepEqual(texts('submission'), ['1770678690']);   // spans 2025 and 2026
-  assert.equal(app.get('loadedSubmission'), '1770678690');
-  // changing year picks the first match and opens it
-  app.ids.year.value = '2024'; await app.ids.year.onchange(); await sleep(30);
-  assert.deepEqual(texts('submission'), ['1770672364']);
-  assert.equal(app.get('loadedSubmission'), '1770672364');
-  // a year that still contains the open submission keeps it without reloading
-  const before = opened().length;
-  app.ids.year.value = '2025'; await app.ids.year.onchange(); await sleep(30);
-  assert.equal(app.get('loadedSubmission'), '1770678690'); assert.equal(opened().length, before);
-  app.ids.year.value = '2026'; await app.ids.year.onchange(); await sleep(30);
-  assert.equal(app.get('loadedSubmission'), '1770678690'); assert.equal(opened().length, before, 'kept submission is not fetched again');
-  // a site without a sensor type or estuary name works the same
-  app.ids.site.value = 'XX-1'; await app.ids.site.onchange(); await sleep(30);
-  assert.deepEqual(vals('year'), ['2024']); assert.deepEqual(texts('submission'), ['1']);
-  assert.equal(app.ids.submission.value, '1');   // no payload file for this fake id, so only the selection is checked
-  // no status dropdown: submissions are narrowed by estuary and year only
-  app.ids.site.value = 'CC-PAJ'; await app.ids.site.onchange(); app.ids.year.value = '2024'; await app.ids.year.onchange(); await sleep(30);
-  assert(!('status-filter' in app.ids), 'no status filter'); assert.deepEqual(vals('submission'), ['1770672364']); assert.equal(app.get('loadedSubmission'), '1770672364');
-  // saving does not change the submission options, which show only the id
-  app.ids.notes.value = 'x'; app.ids.notes.oninput(); await sleep(750);
-  assert.deepEqual(texts('submission'), ['1770672364']);
-  // one site only: everything autoselected and opened
-  state = { items: MIX.slice(2, 3) }; app = boot(makeRoutes(state)); await sleep(50);
-  assert.equal(app.ids.site.value, 'CC-CAR'); assert.equal(app.ids.year.value, '2024'); assert.equal(app.ids.submission.value, '1729879198');
-  assert.deepEqual(texts('submission'), ['1729879198']); assert.equal(app.get('loadedSubmission'), '1729879198');
-  ok('site, year and submission dropdowns cascade, preselect, narrow and open');
+  // Directory: columns, default sort, status tiles, sorting, row click, back
+  {
+    const MIX = [
+      { submissionId: '1770678690', estuaryName: 'Pajaro River', years: [2025, 2026], station: 2, sensorType: 'troll', status: 'finalized', statusLabel: 'Finalized', finalizedCount: 2, parameterCount: 2 },
+      { submissionId: '1770672364', estuaryName: 'Pajaro River', years: [2024], station: 1, sensorType: 'ctd', status: 'not_started', statusLabel: 'Not started', finalizedCount: 0, parameterCount: 2, lastEdited: null },
+      { submissionId: '1729879198', estuaryName: 'Carmel River', years: [2024], station: 3, sensorType: 'troll', status: 'rejected', statusLabel: 'Rejected', finalizedCount: 0, parameterCount: 2 },
+      { submissionId: '1729879100', estuaryName: 'Carmel River', years: [2024], station: 3, sensorType: 'troll', status: 'in_progress', statusLabel: 'In progress' }];
+    const d = boot(makeRoutes({ items: MIX })); await sleep(50);
+    const ids = () => d.ids['dir-body'].children.map(r => r.dataset.id);
+    const heads = () => d.ids['dir-head-row'].children.map(th => th.children[0].textContent);
+    assert.deepEqual(heads(), ['Estuary', 'Year', 'Submission ID', 'Station', 'Sensor', 'Parameters', 'Progress', 'Status', 'Last edited']);
+    assert(!/status-filter|clear filters|id="dir-filter/i.test(html), 'no filter card');
+    // default sort: estuary, then year, then submission id
+    assert.deepEqual(ids(), ['1729879100', '1729879198', '1770672364', '1770678690']);
+    const cells = r => r.children.map(td => td.textContent);
+    const first = d.ids['dir-body'].children[3];
+    assert.deepEqual([cells(first)[0], cells(first)[1], cells(first)[2], cells(first)[3], cells(first)[4]], ['Pajaro River', '2025, 2026', '1770678690', '2', 'troll']);
+    assert.equal(first.children[7].children[0].textContent, 'Finalized'); assert.equal(first.children[6].children[0].children[1].textContent, '2 of 2 finalized');
+    // chips: green with a dot when finalized, grey otherwise
+    const chips = d.ids['dir-body'].children[0].children[5].children[0].children;
+    assert.deepEqual(chips.map(c => [c.textContent, c.className]), [['raw_depth', 'chip done'], ['raw_ph', 'chip']]);
+    // tiles show counts, All is highlighted by default, and a click filters the table
+    const tile = k => d.ids['dir-tiles'].children.find(t => t.dataset.status === k);
+    assert.deepEqual(d.ids['dir-tiles'].children.map(t => [t.dataset.status, t.children[0].textContent, t.attrs['aria-pressed']]),
+      [['all', '4', 'true'], ['not_started', '1', 'false'], ['in_progress', '1', 'false'], ['finalized', '1', 'false'], ['rejected', '1', 'false']]);
+    tile('rejected').onclick();
+    assert.deepEqual(ids(), ['1729879198']); assert.equal(tile('rejected').attrs['aria-pressed'], 'true'); assert.equal(tile('all').attrs['aria-pressed'], 'false');
+    tile('not_started').onclick(); assert.deepEqual(ids(), ['1770672364']);
+    tile('all').onclick(); assert.equal(ids().length, 4);
+    // sortable headers: click sorts ascending, again descending
+    const head = k => d.ids['dir-head-row'].children.find(th => th.children[0].dataset.column === k);
+    head('id').children[0].onclick(); assert.deepEqual(ids(), ['1729879100', '1729879198', '1770672364', '1770678690']);
+    head('id').children[0].onclick(); assert.deepEqual(ids(), ['1770678690', '1770672364', '1729879198', '1729879100']);
+    assert.equal(head('id').attrs['aria-sort'], 'descending');
+    head('status').children[0].onclick(); assert.deepEqual(ids().slice(0, 1), ['1770672364']);
+    // clicking a row opens that submission in the review view and puts it in the URL
+    assert.equal(d.ids.workspace.hidden, true);
+    d.ids['dir-body'].children.find(r => r.dataset.id === '1770672364').onclick(); await sleep(50);
+    assert.equal(d.ids.directory.hidden, true); assert.equal(d.ids.workspace.hidden, false);
+    assert.equal(d.get('loadedSubmission'), '1770672364'); assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364']);
+    assert(d.calls.some(c => c.url.endsWith('/submissions/1770672364')));
+    // there are no Estuary, Year or Submission ID dropdowns any more, and Parameter stays
+    for (const id of ['site', 'year', 'site-year-row', 'submission-field']) assert(!(id in d.ids), id + ' removed');
+    assert.equal(d.ids.submission.tagName, 'INPUT'); assert('parameter' in d.ids);
+    // Back to submissions returns to the directory and reloads it
+    const loads = d.calls.filter(c => c.url.endsWith('/my-submissions')).length;
+    await d.ids['back-to-directory'].onclick(); await sleep(30);
+    assert.equal(d.ids.directory.hidden, false); assert.equal(d.ids.workspace.hidden, true); assert.equal(d.get('loadedSubmission'), null);
+    assert.equal(d.calls.filter(c => c.url.endsWith('/my-submissions')).length, loads + 1);
+    assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364', '/logger-review']);
+    // a refresh on ?submission=<id> opens the review view directly
+    const r = boot(makeRoutes({}), { search: '?submission=1770678690' }); await sleep(50);
+    assert.equal(r.ids.workspace.hidden, false); assert.equal(r.ids.directory.hidden, true); assert.equal(r.get('loadedSubmission'), '1770678690');
+    ok('directory: columns, default sort, tiles filter, sorting, row opens review, back returns');
+  }
 
   // Parameter select and Finalize/Undo this parameter: the submission button waits for every parameter, state is saved with the draft
   state = { review: emptyReview }; app = await bootOpen(makeRoutes(state));
@@ -365,7 +349,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const keys = app.get("Object.keys(D.submissions['1770678690'].series)");
   assert.deepEqual(Object.keys(body.thresholds).sort(), [...keys].sort());
   assert.equal(lineText(app), 'All parameters finalized. Finalize whole submission.');
-  assert.equal(app.ids.submission.options[0].text, '1770678690');
+  assert.equal(app.ids.submission.value, '1770678690');
   ok('notes save is debounced, body carries thresholds, status message');
 
   // immediate save on remove fails
@@ -404,13 +388,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(posts(app).length, 1); assert.deepEqual(posts(app)[0].body, { decision: 'finalized' });
   assert(/^Submission finalized\. .* PT$/.test(app.ids['review-message'].textContent), app.ids['review-message'].textContent);
-  assert.equal(app.ids.submission.options[0].text, '1770678690');
+  assert.equal(app.ids.submission.value, '1770678690');
   ok('finalize posts the decision and shows the status');
 
   // edit after finalize returns to draft
   app.ids.notes.value = 'abc'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(lineText(app), 'All parameters finalized. Finalize whole submission.');
-  assert.equal(app.ids.submission.options[0].text, '1770678690');
+  assert.equal(app.ids.submission.value, '1770678690');
   ok('editing returns to draft');
 
   // first decision with no saved review sends a draft first
@@ -586,7 +570,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(table().children[1].children[1].children.map(r => r.children[0].textContent), ['Range min', 'Range max', 'Spike', 'ROC (SD)', 'Min jump', 'Flatline (n)']);
   assert.equal(table().children[2].children[0].textContent, 'Reset thresholds');
   assert(!/Threshold table|Rate of change \(SD\)|Flatline \(repeats\)/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')));
-  assert(/<div id="site-year-row" class="row2">\s*<div class="selector-label"><span id="site-dd-label">[\s\S]*?id="year-dd-label"/.test(html) && !/status-filter|Status<\/span>/.test(html.replace(/<style>[\s\S]*?<\/style>/, '')) && /<\/div>\s*<div id="submission-field" class="selector-label"><span id="submission-dd-label">Submission ID/.test(html) && !/class="row2">\s*<div (id="[^"]*" )?class="selector-label"><span id="submission-dd-label"/.test(html), 'Site/Year share a row, no Status dropdown, Submission ID spans its own row');
+  assert(!/id="(site|year)"|site-year-row|submission-field/.test(html) && /<input id="submission" type="hidden">/.test(html) && /<button id="back-to-directory"/.test(html), 'no Estuary, Year or Submission ID dropdowns, Back to submissions button');
   assert(/@media \(max-width:600px\) \{ \.row2 \{ grid-template-columns:minmax\(0,1fr\)/.test(html), 'rows collapse at phone width');
   assert(/\.row2 \{ display:grid; grid-template-columns:minmax\(0,1fr\) minmax\(0,1fr\);[^}]*min-width:0/.test(html) && /\.threshold-table \{ width:100%;[^}]*table-layout:fixed/.test(html) && /select,input,textarea \{ width:100%; max-width:100%; min-width:0/.test(html), 'left panel grid, table and fields cannot overflow the panel');
   // changing the parameter under review keeps the overlay, moves markers, table and the locked checkbox
@@ -734,7 +718,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     a.ids['finalize-parameter'].onclick(); await sleep(100);
     assert.equal(unitPosts(a).length, 0);
     // a failed request shows the server message as an error
-    const failing = boot(makeRoutes({ review: emptyReview, unitError: { status: 502, json: { error: { message: 'The unit change request could not be emailed. Try again.' } } } })); await sleep(50);
+    const failing = boot(makeRoutes({ review: emptyReview, unitError: { status: 502, json: { error: { message: 'The unit change request could not be emailed. Try again.' } } } }), { search: '?submission=1770678690' }); await sleep(50);
     const fk = failing.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]");
     failing.ids.parameter.value = fk; failing.ids.parameter.onchange();
     chooseUnit(failing, 'kPa'); failing.ids['finalize-parameter'].onclick(); await sleep(100);
@@ -1023,13 +1007,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const bare = html.replace(/<style>[\s\S]*?<\/style>/, '');
   assert(!/role="tab"|id="tab-|class="tabs"|Unit Review|Expert Review|unit-workspace|unit-review/i.test(bare), 'no tabs and no unit review view');
   app = boot(makeRoutes({})); await sleep(50);
-  assert.equal(app.ids.workspace.hidden, false); assert.equal(app.ids['tab-expert'], undefined); assert.equal(app.ids['tab-units'], undefined);
+  assert.equal(app.ids.directory.hidden, false); assert.equal(app.ids.workspace.hidden, true); assert.equal(app.ids['tab-expert'], undefined); assert.equal(app.ids['tab-units'], undefined);
   assert(!app.calls.some(c => c.url.includes('unit-review')), 'the page never calls the unit review API');
-  ok('page opens straight into the expert review view, no tabs');
+  ok('page opens on the directory, no tabs');
 
-  // Custom single-select dropdown used by the five left-panel controls.
+  // Custom single-select dropdown used by the Parameter control.
   {
-    const DD = ['site', 'year', 'submission', 'parameter'];
+    const DD = ['parameter'];
     const d = await bootOpen(makeRoutes({}));
     const key = (el, k) => { const ev = { key: k, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }; el.children[0].onkeydown(ev); return ev; };
     for (const id of DD) {
@@ -1040,9 +1024,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
       assert.equal(panel.children.length, host.options.length); assert(panel.children.every(o => o.attrs.role === 'option'));
     }
     assert(/\.dd \{ position:relative/.test(html) && /\.dd-panel \{ position:absolute; z-index:35; left:0; min-width:100%; top:calc\(100% \+ 2px\); max-height:240px; overflow-y:auto/.test(html), 'panel sits under the trigger inside a positioned wrapper');
-    assert(!/<select id="(site|year|submission|parameter)"/.test(html), 'left panel has no native selects');
+    assert(!/<select id="parameter"/.test(html), 'left panel has no native selects');
     // click opens under the trigger, shows the selected option, click on an option selects it and fires the change handler
-    const yr = d.ids.submission, [yt, yp] = yr.children; let changes = 0; const orig = yr.onchange; yr.onchange = () => { changes++; return orig(); };
+    const yr = d.ids.parameter, [yt, yp] = yr.children; let changes = 0; const orig = yr.onchange; yr.onchange = () => { changes++; return orig(); };
     yt.onclick(); assert.equal(yp.hidden, false); assert.equal(yt.attrs['aria-expanded'], 'true'); assert.equal(yp.classes.has('up'), false);
     assert.equal(yp.children[yr.selectedIndex].attrs['aria-selected'], 'true'); assert.equal(yp.children.filter(o => o.attrs['aria-selected'] === 'true').length, 1);
     const other = yr.options.findIndex(o => o.value !== yr.value && o.value); const val = yr.options[other].value;
@@ -1050,7 +1034,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(changes, 1); assert.equal(yr.value, val); assert.equal(yp.hidden, true); assert.equal(yt.attrs['aria-expanded'], 'false'); assert.equal(yt.textContent, yr.options[other].text); assert(yt.focused);
     await yp.children[other].onclick(); assert.equal(changes, 1, 'choosing the current value does not fire change');
     // keyboard
-    const sub = d.ids.submission, [st, sp] = sub.children, startIdx = sub.selectedIndex; assert(sub.options.length >= 3);
+    const sub = d.ids.parameter, [st, sp] = sub.children, startIdx = sub.selectedIndex; assert(sub.options.length >= 3);
     assert.equal(key(sub, 'ArrowDown').defaultPrevented, true); assert.equal(sp.hidden, false);
     key(sub, 'ArrowDown'); assert.equal(sp.children[startIdx + 1].classes.has('active'), true); assert.equal(st.attrs['aria-activedescendant'], sp.children[startIdx + 1].id);
     key(sub, 'ArrowUp'); key(sub, 'ArrowUp'); assert.equal(sp.children[Math.max(0, startIdx - 1)].classes.has('active'), true);
@@ -1066,19 +1050,16 @@ const ok = (name) => { passed++; console.log('ok', name); };
     st.onclick(); d.fire('click', d.ids.notes); assert.equal(sp.hidden, true);
     st.onclick(); d.fire('focusin', d.ids.notes); assert.equal(sp.hidden, true);
     st.onclick(); d.fire('click', sp.children[0]); assert.equal(sp.hidden, false); d.fire('click', st); assert.equal(sp.hidden, false);
-    const [yrt, yrp] = d.ids.year.children;
-    yrt.onclick(); assert.equal(sp.hidden, true); assert.equal(yrp.hidden, false); yrt.onclick(); assert.equal(yrp.hidden, true);
     // flips above only when there is no room below
-    d.ids.site.children[0].rect = { top: 700, bottom: 732, left: 0, right: 100 }; d.ids.site.children[0].onclick(); assert.equal(d.ids.site.children[1].classes.has('up'), true);
-    d.ids.site.children[0].onclick(); d.ids.site.children[0].rect = { top: 100, bottom: 132, left: 0, right: 100 }; d.ids.site.children[0].onclick(); assert.equal(d.ids.site.children[1].classes.has('up'), false); d.ids.site.children[0].onclick();
+    const pr = d.ids.parameter; if (!pr.children[1].hidden) pr.children[0].onclick(); pr.children[0].rect = { top: 700, bottom: 732, left: 0, right: 100 }; pr.children[0].onclick(); assert.equal(pr.children[1].classes.has('up'), true);
+    pr.children[0].onclick(); pr.children[0].rect = { top: 100, bottom: 132, left: 0, right: 100 }; pr.children[0].onclick(); assert.equal(pr.children[1].classes.has('up'), false); pr.children[0].onclick();
     // disabled cannot open; setting disabled while open closes it
     const par = d.ids.parameter, [pt, pp] = par.children;
     par.disabled = true; assert.equal(pt.disabled, true); pt.onclick(); assert.equal(pp.hidden, true); key(par, 'Enter'); assert.equal(pp.hidden, true);
     par.disabled = false; pt.onclick(); assert.equal(pp.hidden, false); par.disabled = true; assert.equal(pp.hidden, true);
     par.disabled = false;
     // empty list cannot open, repopulating keeps the label, the Parameter done marks show in option text
-    const empty = d.ids.submission; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
-    assert.equal(d.ids.site.disabled, false);
+    const empty = d.ids.parameter; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
     ok('custom dropdown: opens under its trigger, click and keyboard select, Escape, outside click, flip, disabled');
   }
   // Removed from other submissions: region, Remove here too, inline confirm, clipped save, preview, loading.
@@ -1149,7 +1130,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     a = await bootOpen((m, u, b) => /submissions\/\d+$/.test(u) && hold.gate ? hold.gate.then(() => inner(m, u, b)) : inner(m, u, b));
     btn(rows(a)[0], 'Remove here too').onclick();
     hold.gate = new Promise(r => { release = r; });
-    a.ids.submission.value = '1770672364'; const pend = a.ids.submission.onchange(); await sleep(10);
+    const pend = a.get("openSubmission('1770672364')"); await sleep(10);
     assert.equal(a.ids['plot-loading'].hidden, false);
     assert(a.get("collectControls($('related-list'),[])").every(c => c.disabled), 'related buttons disabled while loading');
     release(); await pend; await sleep(10);
@@ -1161,32 +1142,43 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert(html.includes('/driver.js.iife.js') && html.includes('/driver.css') && !html.includes('cdn.jsdelivr'));
     assert(!html.includes("'{{current}}"), 'progress text must not be a Jinja expression');
     const made = []; const fake = cfg => { const t = { cfg, driven: 0, drive() { t.driven++; }, refresh() {}, destroy() { cfg.onDestroyed && cfg.onDestroyed(); } }; made.push(t); return t; };
+    const noDashes = steps => assert(steps.every(st => !/(–|—)/.test(st.popover.title + st.popover.description)), 'no dashes in tour text');
+    const targetsOf = (app, steps) => { const ids = Object.entries(app.ids); return steps.slice(1).map(st => (ids.find(([, e]) => e === st.element) || [])[0]); };
+    // directory tour: starts once after the directory loads, replays from Take the tour
     const store = {};
     const t1 = boot(makeRoutes({}), { tourStorage: store, tourDriver: fake }); await sleep(60);
-    assert.equal(made.length, 1, 'tour starts automatically'); assert.equal(made[0].driven, 1);
-    const steps = made[0].cfg.steps;
+    assert.equal(made.length, 1, 'directory tour starts automatically'); assert.equal(made[0].driven, 1);
+    let steps = made[0].cfg.steps;
     assert.equal(steps[0].element, undefined, 'welcome step has no target');
     for (const st of steps.slice(1)) { assert(st.element && !st.element.hidden, 'every step targets a shown element'); assert(st.popover.title && st.popover.description); }
-    assert(steps.every(st => !/(–|—)/.test(st.popover.title + st.popover.description)), 'no dashes in tour text');
-    const ids = Object.entries(t1.ids);
-    const idOf = el => (ids.find(([, e]) => e === el) || [])[0];
-    const targets = steps.slice(1).map(st => idOf(st.element));
-    for (const id of ['site-year-row', 'submission-field', 'parameter-field', 'plot-card', 'fails-block', 'period-block', 'notes-field', 'review-actions', 'tour-start']) assert(targets.includes(id), 'tour covers ' + id);
-    assert(!targets.includes('related-block'), 'hidden related block is skipped');
-    assert.equal(store['empa.logger-review.tour.v1'], undefined, 'not marked seen until closed');
+    noDashes(steps);
+    assert.deepEqual(targetsOf(t1, steps), ['dir-tiles', 'dir-table', 'directory-tour']);
+    assert.equal(store['empa.logger-review.directory-tour.v1'], undefined, 'not marked seen until closed');
     made[0].destroy();
-    assert.equal(store['empa.logger-review.tour.v1'], '1', 'closing marks the tour seen');
-    t1.ids['tour-start'].onclick(); assert.equal(made.length, 2, 'Take the tour replays it');
-    t1.ids['tour-start'].onclick(); assert.equal(made.length, 2, 'no second tour while one is open');
+    assert.equal(store['empa.logger-review.directory-tour.v1'], '1', 'closing marks the tour seen');
+    t1.ids['directory-tour'].onclick(); assert.equal(made.length, 2, 'Take the tour replays it');
+    t1.ids['directory-tour'].onclick(); assert.equal(made.length, 2, 'no second tour while one is open');
     made[1].destroy();
-    // a browser that has seen it does not start it again
     boot(makeRoutes({}), { tourStorage: store, tourDriver: fake }); await sleep(60);
-    assert.equal(made.length, 2, 'seen tour does not auto start');
+    assert.equal(made.length, 2, 'seen directory tour does not auto start');
+    // review tour: starts once when a submission is opened, has no steps for the removed dropdowns
+    const store2 = {};
+    const t2 = boot(makeRoutes({}), { tourStorage: store2, tourDriver: fake, search: '?submission=1770678690' }); await sleep(60);
+    assert.equal(made.length, 3, 'review tour starts automatically'); steps = made[2].cfg.steps;
+    for (const st of steps.slice(1)) { assert(st.element && !st.element.hidden, 'every step targets a shown element'); assert(st.popover.title && st.popover.description); }
+    noDashes(steps);
+    const targets = targetsOf(t2, steps);
+    for (const id of ['back-to-directory', 'parameter-field', 'plot-card', 'fails-block', 'period-block', 'notes-field', 'review-actions', 'tour-start']) assert(targets.includes(id), 'tour covers ' + id);
+    assert(!targets.includes('site-year-row') && !targets.includes('submission-field'), 'no steps for the removed dropdowns');
+    assert(!targets.includes('related-block'), 'hidden related block is skipped');
+    made[2].destroy();
+    assert.equal(store2['empa.logger-review.tour.v1'], '1', 'closing marks the tour seen');
+    t2.ids['tour-start'].onclick(); assert.equal(made.length, 4, 'Take the tour replays it'); made[3].destroy();
     // storage blocked: the tour still runs and nothing breaks
-    const blocked = boot(makeRoutes({}), { tourDriver: fake }); await sleep(60);
-    assert.equal(made.length, 3); made[2].destroy();
+    const blocked = boot(makeRoutes({}), { tourDriver: fake, search: '?submission=1770678690' }); await sleep(60);
+    assert.equal(made.length, 5); made[4].destroy();
     assert.equal(blocked.get('loadedSubmission'), '1770678690');
-    ok('guided tour: auto start once, shown targets only, replay, storage only for the seen flag');
+    ok('guided tour: directory and review tours, once each, shown targets only, replay, storage only for the seen flags');
   }
   console.log('page tests passed', passed);
   process.exit(0);
