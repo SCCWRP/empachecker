@@ -157,9 +157,7 @@
   .dir-table th[aria-sort="ascending"] .sort::after { content:" \25B2"; font-size:.6rem; }
   .dir-table th[aria-sort="descending"] .sort::after { content:" \25BC"; font-size:.6rem; }
   .dir-table td { padding:10px 12px; border-top:1px solid var(--border); vertical-align:middle; }
-  .dir-table tbody tr { cursor:pointer; }
-  .dir-table tbody tr:hover { background:#f8f9fa; }
-  .dir-table tbody tr:focus-visible { outline:3px solid var(--blue); outline-offset:-3px; }
+  .dir-table td.action { text-align:right; white-space:nowrap; }
   .chips { display:flex; flex-wrap:wrap; gap:4px; }
   .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:12px; background:#f1f3f4; color:var(--ink-light); font-size:.75rem; white-space:nowrap; }
   .chip.done { background:#e6f4ea; color:#137333; }
@@ -1382,7 +1380,8 @@ const COLUMNS=[
   ['parameters','Parameters',null],
   ['progress','Progress',r=>(r.parameterCount?r.finalizedCount/r.parameterCount:0)],
   ['status','Status',r=>STATUS_ORDER[r.status]],
-  ['edited','Last edited',r=>r.lastEdited||'']
+  ['edited','Last edited',r=>r.lastEdited||''],
+  ['action','Action',null]
 ];
 let dirStatus='all', dirSort={key:null,dir:1};
 const compareValues=(a,b)=>typeof a==='string'||typeof b==='string'?String(a).localeCompare(String(b),undefined,{numeric:true}):a-b;
@@ -1427,10 +1426,12 @@ function renderHeadRow() {
 }
 function directoryRow(r) {
   const tr=document.createElement('tr');
-  tr.tabIndex=0; tr.dataset.id=r.submissionId; tr.setAttribute('aria-label','Open submission '+r.submissionId);
-  const open=()=>openSubmission(r.submissionId);
-  tr.onclick=open;
-  tr.onkeydown=e=>{ if (e.key==='Enter'||e.key===' ') { e.preventDefault(); open(); } };
+  tr.dataset.id=r.submissionId;
+  const act=document.createElement('td'), start=document.createElement('button');
+  act.className='action'; start.type='button'; start.className='start-review'; start.textContent='Start review';
+  start.setAttribute('aria-label','Start review of submission '+r.submissionId);
+  start.onclick=()=>openSubmission(r.submissionId);
+  act.appendChild(start);
   const chips=document.createElement('td'), box=document.createElement('div');
   box.className='chips';
   for (const p of r.parameters) {
@@ -1446,7 +1447,7 @@ function directoryRow(r) {
   bar.appendChild(fill); wrap.appendChild(bar); wrap.appendChild(txt); prog.appendChild(wrap);
   const st=document.createElement('td'), pill=document.createElement('span');
   pill.className='pill '+r.status; pill.textContent=r.statusLabel; st.appendChild(pill);
-  for (const td of [cell(r.estuaryName||''),cell((r.years||[]).join(', ')),cell(r.submissionId),cell(r.station==null?'':String(r.station)),cell(r.sensorType||''),chips,prog,st,cell(editedText(r.lastEdited))]) tr.appendChild(td);
+  for (const td of [cell(r.estuaryName||''),cell((r.years||[]).join(', ')),cell(r.submissionId),cell(r.station==null?'':String(r.station)),cell(r.sensorType||''),chips,prog,st,cell(editedText(r.lastEdited)),act]) tr.appendChild(td);
   return tr;
 }
 function renderDirectory() {
@@ -1771,7 +1772,7 @@ const TOUR_KEY='empa.logger-review.tour.v1', DIRECTORY_TOUR_KEY='empa.logger-rev
 const DIRECTORY_TOUR_STEPS=[
   {id:null,title:'Welcome to Logger Review',text:'This is your list of logger submissions. Use Next and Back to move, or close it any time. Take the tour, at the top right, plays it again.'},
   {id:'dir-tiles',title:'Status tiles',text:'Each tile counts your submissions by status: Not started, In progress, Finalized and Rejected. Click a tile to show only those submissions, and All to show every one.'},
-  {id:'dir-table',title:'Your submissions',text:'Click a column heading to sort. Green parameter chips are finalized and grey ones are not. Click a row to open that submission for review.'},
+  {id:'dir-table',title:'Your submissions',text:'Click a column heading to sort. Green parameter chips are finalized and grey ones are not. Click Start review at the end of a row to open that submission.'},
   {id:'directory-tour',title:'Replay the tour',text:'Click Take the tour to see this again.'}
 ];
 const TOUR_STEPS=[

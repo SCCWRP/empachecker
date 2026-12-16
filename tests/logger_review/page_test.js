@@ -196,7 +196,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const d = boot(makeRoutes({ items: MIX })); await sleep(50);
     const ids = () => d.ids['dir-body'].children.map(r => r.dataset.id);
     const heads = () => d.ids['dir-head-row'].children.map(th => th.children[0].textContent);
-    assert.deepEqual(heads(), ['Estuary', 'Year', 'Submission ID', 'Station', 'Sensor', 'Parameters', 'Progress', 'Status', 'Last edited']);
+    assert.deepEqual(heads(), ['Estuary', 'Year', 'Submission ID', 'Station', 'Sensor', 'Parameters', 'Progress', 'Status', 'Last edited', 'Action']);
     assert(!/status-filter|clear filters|id="dir-filter/i.test(html), 'no filter card');
     // default sort: estuary, then year, then submission id
     assert.deepEqual(ids(), ['1729879100', '1729879198', '1770672364', '1770678690']);
@@ -221,9 +221,15 @@ const ok = (name) => { passed++; console.log('ok', name); };
     head('id').children[0].onclick(); assert.deepEqual(ids(), ['1770678690', '1770672364', '1729879198', '1729879100']);
     assert.equal(head('id').attrs['aria-sort'], 'descending');
     head('status').children[0].onclick(); assert.deepEqual(ids().slice(0, 1), ['1770672364']);
-    // clicking a row opens that submission in the review view and puts it in the URL
+    // the row itself is not clickable; only its Start review button opens the review
+    const tr0 = d.ids['dir-body'].children.find(r => r.dataset.id === '1770672364');
+    assert(!tr0.onclick && !tr0.onkeydown && tr0.tabIndex === undefined, 'row has no click or key handler');
+    assert(!/\.dir-table tbody tr[^{]*\{[^}]*cursor:pointer/.test(html) && !/\.dir-table tbody tr:hover/.test(html), 'no row hover or pointer styling');
     assert.equal(d.ids.workspace.hidden, true);
-    d.ids['dir-body'].children.find(r => r.dataset.id === '1770672364').onclick(); await sleep(50);
+    const btn = tr0.children[9].children[0];
+    assert.equal(btn.textContent, 'Start review'); assert.equal(btn.className, 'start-review');
+    // clicking Start review opens that submission in the review view and puts it in the URL
+    btn.onclick(); await sleep(50);
     assert.equal(d.ids.directory.hidden, true); assert.equal(d.ids.workspace.hidden, false);
     assert.equal(d.get('loadedSubmission'), '1770672364'); assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364']);
     assert(d.calls.some(c => c.url.endsWith('/submissions/1770672364')));
@@ -239,7 +245,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     // a refresh on ?submission=<id> opens the review view directly
     const r = boot(makeRoutes({}), { search: '?submission=1770678690' }); await sleep(50);
     assert.equal(r.ids.workspace.hidden, false); assert.equal(r.ids.directory.hidden, true); assert.equal(r.get('loadedSubmission'), '1770678690');
-    ok('directory: columns, default sort, tiles filter, sorting, row opens review, back returns');
+    ok('directory: columns, default sort, tiles filter, sorting, Start review opens review, back returns');
   }
 
   // Parameter select and Finalize/Undo this parameter: the submission button waits for every parameter, state is saved with the draft
