@@ -131,6 +131,10 @@
   .period-table td { padding:4px 6px; vertical-align:middle; border-top:1px solid var(--border); overflow-wrap:anywhere; }
   .period-table td input { height:28px; padding:2px 6px; font-size:.8125rem; }
   .period-table td button { min-height:28px; padding:3px 10px; }
+  .dialog-backdrop { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(32,33,36,.5); }
+  .dialog { display:flex; flex-direction:column; gap:12px; width:min(460px,100%); max-height:100%; overflow-y:auto; padding:20px; border-radius:12px; background:#fff; box-shadow:0 8px 24px rgba(60,64,67,.35); }
+  .dialog p { margin:0; }
+  .dialog textarea { flex:none; min-height:96px; }
   .related-row { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
   .related-who { display:block; font-weight:500; }
   .account { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
@@ -222,6 +226,7 @@
       <li>Remove failing points removes every reading that fails a QC test. Under All parameters or Chosen parameters, a line such as 412 points, 0.8% of 51,230 shows how many failed readings it removes and their share of all the readings of the parameters it covers, even while it is off, so you can judge it before turning it on. Readings already inside a removed or good period are not counted again.</li>
       <li>Removed from other submissions lists periods you already removed in your other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize whole submission, below the parameter button, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
+      <li>Reject whole submission, below Finalize whole submission, is for a submission that cannot be used at all, instead of removing every period. A window asks for the reason, which is required and is added to the Notes; click Reject this submission to confirm or Cancel to go back. A rejected submission writes nothing to the final data table. Undo rejection returns it to Draft with its periods and thresholds as you left them.</li>
       <li>Editing a finalized review, or reopening one of its parameters, returns it to Draft and removes its rows from the final table. Changing the thresholds or the unit of a finalized parameter reopens that parameter.</li>
     </ul>
   </section>
@@ -358,9 +363,23 @@
         <button id="finalize-parameter" type="button" hidden>Finalize parameter</button>
         <span id="finalize-wrap" class="finalize-wrap"><button id="finalize" type="button">Finalize whole submission</button></span>
         <span id="finalize-hint" class="sr-only"></span>
+        <button id="reject-open" type="button">Reject whole submission</button>
+        <button id="reject-undo" type="button" hidden>Undo rejection</button>
       </div>
       <p id="review-message" class="message" role="status" hidden></p>
     </aside>
+  </div>
+  <div id="reject-dialog" class="dialog-backdrop" hidden>
+    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="reject-title">
+      <h2 id="reject-title">Reject whole submission</h2>
+      <p>None of this submission's readings will go to the final table. Undo rejection brings the submission back to draft.</p>
+      <label class="selector-label" for="reject-reason">Reason for rejecting<textarea id="reject-reason" rows="4" maxlength="2000"></textarea></label>
+      <p id="reject-message" class="message error" role="alert" hidden></p>
+      <div class="period-buttons">
+        <button id="reject-confirm" type="button">Reject this submission</button>
+        <button id="reject-cancel" type="button">Cancel</button>
+      </div>
+    </div>
   </div>
 </main>
 <script src="{{ static_base }}/qc_tests.js"></script>
@@ -463,6 +482,7 @@ function selectParameter(key) {
 }
 // Shows the Review panel message. A draft shows what is left to review, with the next parameter as a link; errors and other messages take priority.
 function showReview(review) {
+  renderRejectButtons();
   const text=reviewStatusText(review), id=loadedSubmission;
   if (text!==null||!id) { message('review-message',reviewStatus(review),!!review._error); return; }
   const multi=isMultiSensor(id), next=nextParameter(id);
@@ -554,8 +574,9 @@ function flushSave(id) {
   return saveQueue[id]||Promise.resolve(true);
 }
 function scheduleSave(id,delay) {
-  const review=readReview(id);
+  const review=readReview(id), wasRejected=review.status==='rejected';
   review.status='draft'; review.decidedAt=null;
+  if (wasRejected&&loadedSubmission===id) setReviewBusy(false);
   if (saveTimers[id]) { clearTimeout(saveTimers[id]); delete saveTimers[id]; }
   if (!delay) return sendDraft(id);
   saveTimers[id]=setTimeout(()=>{delete saveTimers[id]; sendDraft(id);},delay);
@@ -937,9 +958,51 @@ async function finalize(status) {
     if (loadedSubmission===id) message('review-message',err.message,true);
   } finally { setReviewBusy(false); }
 }
+// A rejected submission cannot be finalized until the rejection is undone.
+const isRejected = () => !!loadedSubmission&&readReview(loadedSubmission).status==='rejected';
+function renderRejectButtons() {
+  const rejected=isRejected();
+  $('reject-open').hidden=rejected; $('reject-undo').hidden=!rejected;
+}
+// Reject whole submission: an in-page dialog asks for the reason, then the server records the decision rejected.
+function openReject() {
+  if (!loadedSubmission||loading||isMultiSensor(loadedSubmission)||isRejected()) return;
+  $('reject-reason').value=''; message('reject-message',''); $('reject-confirm').disabled=false;
+  $('reject-dialog').hidden=false; $('reject-reason').focus();
+}
+function closeReject() {
+  if ($('reject-dialog').hidden) return;
+  $('reject-dialog').hidden=true; $('reject-open').focus();
+}
+async function confirmReject() {
+  const id=loadedSubmission; if (!id) return;
+  const reason=$('reject-reason').value.trim();
+  if (!reason) { message('reject-message','Enter the reason for rejecting this submission.',true); return; }
+  const review=readReview(id);
+  $('reject-confirm').disabled=true; setReviewBusy(true); message('reject-message','');
+  try {
+    await flushSave(id);
+    if (!review.exists&&!review._error) await sendDraft(id);
+    if (review._error) { message('reject-message',reviewStatus(review),true); return; }
+    const data=await api('POST','/submissions/'+id+'/decision',{decision:'rejected',note:reason});
+    Object.assign(review,fromServer(data.review)); delete review._error;
+    if (loadedSubmission===id) { $('notes').value=review.notes; showReview(review); }
+    closeReject();
+  } catch (err) {
+    message('reject-message',err.message,true);
+  } finally { $('reject-confirm').disabled=false; setReviewBusy(false); }
+}
+function undoReject() {
+  const id=loadedSubmission; if (!id||!isRejected()) return;
+  scheduleSave(id,0);
+}
 function setReviewBusy(busy) {
-  const missing=loadedSubmission?unreviewed(loadedSubmission):[];
-  $('finalize').disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||missing.length>0;
+  const missing=loadedSubmission?unreviewed(loadedSubmission):[], rejected=isRejected();
+  renderRejectButtons();
+  $('reject-open').disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission);
+  $('reject-undo').disabled=busy;
+  $('finalize-parameter').disabled=rejected;
+  $('finalize').disabled=busy||!loadedSubmission||isMultiSensor(loadedSubmission)||missing.length>0||rejected;
   // A disabled button gets no hover or focus, so the wrapper carries the hint.
   const hint=missing.length?'Finalize each parameter first: '+missing.join(', ')+'.':'';
   const wrap=$('finalize-wrap');
@@ -1235,7 +1298,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','reject-open','reject-undo','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list','fails-scope-list','remove-scope-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1564,6 +1627,10 @@ for (const kind of Object.keys(PERIODS)) {
   $(pre+'-pick').onclick=()=>setPick(activePick()===kind?null:kind);
 }
 for (const [id,view] of [['flag-all','all'],['flag-fail','fail'],['flag-suspect','suspect']]) $(id).onchange=()=>{ if ($(id).checked) { flagView=view; draw(); } };
+$('reject-open').onclick=openReject;
+$('reject-cancel').onclick=closeReject;
+$('reject-confirm').onclick=confirmReject;
+$('reject-undo').onclick=undoReject;
 $('point-open').onclick=openPointForm;
 $('point-add').onclick=addPoint;
 $('point-cancel').onclick=()=>hidePointForm();
@@ -1574,7 +1641,7 @@ function setDrawer(drawer) {
 }
 for (const name of ['controls','review']) $(name+'-toggle').onclick=()=>setDrawer($('workspace').dataset.drawer===name?'':name);
 $('instructions-toggle').onclick=e=>{const open=$('instructions').hidden;$('instructions').hidden=!open;e.currentTarget.setAttribute('aria-expanded',String(open));};
-document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('parameter-options').hidden){closeParameterOptions(true);return;}setDrawer('');$('instructions').hidden=true;$('instructions-toggle').setAttribute('aria-expanded','false');}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!$('reject-dialog').hidden){closeReject();return;}if(!$('parameter-options').hidden){closeParameterOptions(true);return;}setDrawer('');$('instructions').hidden=true;$('instructions-toggle').setAttribute('aria-expanded','false');}});
 setReviewBusy(false);
 $('reviewer-email').textContent=LR_EMAIL;
 $('sign-out').onclick=()=>{
@@ -1598,7 +1665,7 @@ const TOUR_STEPS=[
   {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods you removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
   {id:'removed-block',area:'review',title:'Removed periods',text:'Every removed period is listed here, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings the period back.'},
   {id:'notes-field',area:'review',title:'Notes',text:'Notes save as you type.'},
-  {id:'review-actions',area:'review',title:'Finalize',text:'The first button finalizes only the parameter under review, for example Finalize Depth, and then reads Reopen Depth if you need to change it. Once every parameter is finalized, Finalize whole submission saves the reviewed data.'},
+  {id:'review-actions',area:'review',title:'Finalize',text:'The first button finalizes only the parameter under review, for example Finalize Depth, and then reads Reopen Depth if you need to change it. Once every parameter is finalized, Finalize whole submission saves the reviewed data. Reject whole submission sets the whole submission aside with a reason, and Undo rejection brings it back.'},
   {id:'tour-start',area:'controls',title:'Replay the tour',text:'Click Take the tour to see this again.'}
 ];
 let tour=null;

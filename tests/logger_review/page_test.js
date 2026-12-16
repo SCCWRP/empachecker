@@ -279,8 +279,9 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(!html.includes('id="reviewed"') && !/>Reviewed</.test(html), 'no Reviewed checkbox');
   assert(/<button id="finalize-parameter" type="button" hidden>Finalize parameter<\/button>/.test(html));
   assert(/<button id="finalize" type="button">Finalize whole submission<\/button>/.test(html));
-  assert(!/id="finalize-qa"|id="reject"|Reject submission|another QA<\/button>/.test(html), 'no needs another QA or reject buttons');
+  assert(!/id="finalize-qa"|id="reject"|another QA<\/button>/.test(html), 'no needs another QA button');
   assert(app.ids['finalize-qa'] === undefined && app.ids.reject === undefined);
+  assert(/<button id="reject-open" type="button">Reject whole submission<\/button>/.test(html));
   // chips are gone; the parameter button lives in the Review panel directly before Finalize whole submission
   assert(!html.includes('parameter-chips') && !/class="chips?"/.test(html) && app.ids['parameter-chips'] === undefined, 'no parameter chips');
   const reviewHtml = html.slice(html.indexOf('<aside id="review"'));

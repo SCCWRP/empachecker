@@ -306,6 +306,70 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.equal(a.get('flagView'), 'fail', 'the choice stays when the parameter changes');
     ok('flag view filter: All flags, Failed only, Suspect only change only the markers');
   }
+  // ---- feature 6: reject whole submission
+  {
+    assert(!/\b(window\.)?(confirm|alert|prompt)\(/.test(html), 'no browser dialogs, the confirmation is in the page');
+    assert(/<div id="reject-dialog" class="dialog-backdrop" hidden>/.test(html) && /role="dialog" aria-modal="true"/.test(html));
+    const state = {};
+    const a = await open(state);
+    assert.equal(a.ids['reject-dialog'].hidden, true); assert.equal(a.ids['reject-open'].hidden, false); assert.equal(a.ids['reject-undo'].hidden, true);
+    // the button opens the dialog; nothing is sent until it is confirmed
+    a.ids['reject-open'].onclick();
+    assert.equal(a.ids['reject-dialog'].hidden, false); assert.equal(a.ids['reject-reason'].focused, true);
+    a.ids['reject-cancel'].onclick();
+    assert.equal(a.ids['reject-dialog'].hidden, true); assert.equal(posts(a).length, 0); assert.equal(a.ids['reject-open'].focused, true);
+    // Escape closes it too
+    a.ids['reject-open'].onclick(); assert.equal(a.ids['reject-dialog'].hidden, false);
+    a.fire('keydown', a.ids['reject-reason'], { key: 'Escape' });
+    assert.equal(a.ids['reject-dialog'].hidden, true);
+    a.ids['reject-open'].onclick();
+    // the reason is required
+    a.ids['reject-confirm'].onclick(); await sleep(20);
+    assert.equal(a.ids['reject-message'].textContent, 'Enter the reason for rejecting this submission.'); assert.equal(posts(a).length, 0);
+    a.ids['reject-reason'].value = '   '; a.ids['reject-confirm'].onclick(); await sleep(20);
+    assert.equal(posts(a).length, 0); assert.equal(a.ids['reject-dialog'].hidden, false);
+    // a server refusal stays in the dialog
+    state.postError = { status: 409, json: { error: { message: 'This submission has more than one sensor and cannot be finalized here yet.' } } };
+    a.ids['reject-reason'].value = 'sensor was dry'; a.ids['reject-confirm'].onclick(); await sleep(30);
+    assert.equal(a.ids['reject-dialog'].hidden, false); assert(/more than one sensor/.test(a.ids['reject-message'].textContent)); assert.equal(a.ids['reject-confirm'].disabled, false);
+    // confirm: decision rejected with the reason
+    delete state.postError;
+    a.ids['reject-reason'].value = '  sensor was dry  '; a.ids['reject-confirm'].onclick(); await sleep(40);
+    assert.deepEqual(json(posts(a).pop().body), { decision: 'rejected', note: 'sensor was dry' });
+    assert.equal(a.ids['reject-dialog'].hidden, true);
+    assert.equal(a.ids['reject-open'].hidden, true); assert.equal(a.ids['reject-undo'].hidden, false);
+    assert(/^Rejected\. /.test(a.ids['review-message'].textContent), 'status line says Rejected');
+    assert.equal(a.ids.notes.value, 'Rejected: sensor was dry');
+    assert.equal(a.ids.finalize.disabled, true); assert.equal(a.ids['finalize-parameter'].disabled, true);
+    // Undo rejection saves the review as a draft again and brings the buttons back
+    const n = puts(a).length;
+    a.ids['reject-undo'].onclick(); await sleep(40);
+    assert.equal(puts(a).length, n + 1); assert.equal(lastPut(a).notes, 'Rejected: sensor was dry');
+    assert.equal(a.get('readReview(loadedSubmission).status'), 'draft');
+    assert.equal(a.ids['reject-open'].hidden, false); assert.equal(a.ids['reject-undo'].hidden, true);
+    assert.equal(a.ids.finalize.disabled, false); assert.equal(a.ids['finalize-parameter'].disabled, false);
+    ok('Reject whole submission: in-page dialog, required reason, server error stays in the dialog, rejected state, Undo rejection');
+  }
+  {
+    // a submission that was rejected earlier opens in the rejected state, and any edit leaves it
+    const a = await open({ review: { ...baseReview, status: 'rejected', notes: 'Rejected: wrong site', decidedAt: '2026-12-16T20:00:00Z' } });
+    assert.equal(a.ids['reject-undo'].hidden, false); assert.equal(a.ids['reject-open'].hidden, true); assert.equal(a.ids.finalize.disabled, true);
+    a.ids.notes.value = 'Rejected: wrong site, see email'; a.ids.notes.oninput();
+    assert.equal(a.ids['reject-open'].hidden, false); assert.equal(a.ids['reject-undo'].hidden, true); assert.equal(a.ids.finalize.disabled, false);
+    await sleep(750);
+    assert.equal(lastPut(a).notes, 'Rejected: wrong site, see email');
+    ok('a rejected submission opens rejected and an edit returns it to draft');
+  }
+  {
+    // multi sensor submissions cannot be decided, so they cannot be rejected either
+    const state = { review: { ...baseReview } };
+    const routes = makeRoutes(state);
+    const multi = boot((m, u, b) => { const r = routes(m, u, b); if (m === 'GET' && /submissions\/\d+$/.test(u) && r.json && r.json.submission) r.json = { ...r.json, submission: { ...r.json.submission, meta: { ...r.json.submission.meta, more: 1 } } }; return r; });
+    await sleep(60);
+    assert.equal(multi.ids['reject-open'].disabled, true);
+    multi.ids['reject-open'].onclick(); assert.equal(multi.ids['reject-dialog'].hidden, true);
+    ok('Reject whole submission is disabled for a multi sensor submission');
+  }
   console.log('page feature tests passed', passed);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

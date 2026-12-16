@@ -59,7 +59,7 @@ function boot(routes, { storage = false, tourStorage = null, tourDriver = null }
     if (/\bsrc=/.test(attrs)) continue;
     if (code.trim()) vm.runInContext(code, ctx);
   }
-  const fire = (ev, target) => (docListeners[ev] || []).forEach(fn => fn({ target }));
+  const fire = (ev, target, extra = {}) => (docListeners[ev] || []).forEach(fn => fn({ target, ...extra }));
   return { ids, calls, ctx, fire, get: code => vm.runInContext(code, ctx) };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
