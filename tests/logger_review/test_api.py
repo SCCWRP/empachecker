@@ -359,6 +359,21 @@ def test_edit_by_another_reviewer_never_touches_a_finalized_review(store):
     assert store.reviews[(SID, B)]["status"] == "draft" and (SID, B) not in store.final
 
 
+def test_reopening_one_parameter_of_a_finalized_submission_then_finalizing_again(store):
+    c = make(store)
+    keys = series_keys(c)
+    ready(c)
+    decide(c, "finalized")
+    assert len(store.final[SID]) == 360
+    r = c.put(f"/logger-review/api/submissions/{SID}/review", json=draft(reviewedParameters=keys[1:]))
+    rv = r.get_json()["review"]
+    assert rv["status"] == "draft" and rv["reviewedParameters"] == keys[1:] and SID not in store.final
+    refused = decide(c, "finalized")
+    assert refused.status_code == 409 and refused.get_json()["error"]["code"] == "parameters_not_reviewed"
+    c.put(f"/logger-review/api/submissions/{SID}/review", json=draft(reviewedParameters=keys))
+    assert decide(c, "finalized").status_code == 200 and len(store.final[SID]) == 360
+
+
 def test_transactions_are_all_or_nothing_in_the_fake_contract(store):
     # the finalize path computes everything before one save_decision call
     c = make(store)

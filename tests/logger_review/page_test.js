@@ -204,7 +204,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(app.ids.submission.options.map(o => o.text), ['1770678690', '1770672364', '1729879198']);
   assert.equal(app.get("$('submission').value"), '1770678690');
   assert(app.get('Object.keys(D.submissions)').includes('1770678690'));
-  assert.equal(lineText(app), 'All parameters finalized. Finalize this submission.');
+  assert.equal(lineText(app), 'All parameters finalized. Finalize whole submission.');
   assert.equal(app.ids.finalize.disabled, false);
   ok('submission list with status, payload loaded from API');
 
@@ -277,16 +277,16 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(trig().attrs['aria-label'], names[0] + ', not finalized');
   assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
   assert(!html.includes('id="reviewed"') && !/>Reviewed</.test(html), 'no Reviewed checkbox');
-  assert(/<button id="finalize-parameter" type="button" hidden>Finalize this parameter<\/button>/.test(html));
-  assert(/<button id="finalize" type="button">Finalize this submission<\/button>/.test(html));
+  assert(/<button id="finalize-parameter" type="button" hidden>Finalize parameter<\/button>/.test(html));
+  assert(/<button id="finalize" type="button">Finalize whole submission<\/button>/.test(html));
   assert(!/id="finalize-qa"|id="reject"|Reject submission|another QA<\/button>/.test(html), 'no needs another QA or reject buttons');
   assert(app.ids['finalize-qa'] === undefined && app.ids.reject === undefined);
-  // chips are gone; Finalize this parameter lives in the Review panel directly before Finalize this submission
+  // chips are gone; the parameter button lives in the Review panel directly before Finalize whole submission
   assert(!html.includes('parameter-chips') && !/class="chips?"/.test(html) && app.ids['parameter-chips'] === undefined, 'no parameter chips');
   const reviewHtml = html.slice(html.indexOf('<aside id="review"'));
   assert(!html.slice(0, html.indexOf('<aside id="review"')).includes('id="finalize-parameter"'), 'not in the left panel');
-  assert(/id="finalize-parameter"[^>]*>Finalize this parameter<\/button>\s*<span id="finalize-wrap"[^>]*><button id="finalize"/.test(reviewHtml), 'Finalize this parameter sits right before Finalize this submission');
-  assert.equal(fpBtn().hidden, false); assert.equal(fpBtn().textContent, 'Finalize this parameter');
+  assert(/id="finalize-parameter"[^>]*>Finalize parameter<\/button>\s*<span id="finalize-wrap"[^>]*><button id="finalize"/.test(reviewHtml), 'the parameter button sits right before Finalize whole submission');
+  assert.equal(fpBtn().hidden, false); assert.equal(fpBtn().textContent, 'Finalize ' + names[0]);
   // the disabled submission button carries the hover and accessible text; no visible message line for it
   assert.equal(lineText(app), 'Next parameter to review: ' + names[1], 'fresh submission shows the progress line on open');
   assert.equal(app.ids['review-message'].hidden, false);
@@ -298,10 +298,10 @@ const ok = (name) => { passed++; console.log('ok', name); };
   for (const [i, key] of FIRST_KEYS.entries()) {
     pick(key);
     assert.equal(app.ids.parameter.value, key);
-    assert.equal(fpBtn().textContent, 'Finalize this parameter', 'the button follows the selected parameter');
+    assert.equal(fpBtn().textContent, 'Finalize ' + names[i], 'the button follows the selected parameter');
     fpBtn().onclick(); await sleep(20);
     assert.equal(app.ids.parameter.value, key, 'selection survives the label update');
-    assert.equal(fpBtn().textContent, 'Undo');
+    assert.equal(fpBtn().textContent, 'Reopen ' + names[i]);
     assert.deepEqual(optTexts(), names);
     assert.deepEqual(optStates(), names.map((n, j) => j <= i));
     assert.equal(trig().className.includes('is-done'), true, 'trigger is green for the finalized selection');
@@ -318,7 +318,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   pick(FIRST_KEYS[2]); assert.equal(app.get('reviewedKey()'), FIRST_KEYS[2]);
   // Undo removes the key and saves, sends no unit-change request, and never touches the submission decision
   const putsBefore = puts(app).length, callsBefore = app.calls.length;
-  pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Undo'); assert.equal(fpBtn().attrs['aria-label'], 'Undo finalize this parameter');
+  pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Reopen ' + names[0]); assert.equal(fpBtn().attrs['aria-label'], undefined);
   assert.equal(panel().children[0].attrs['aria-label'], names[0] + ', finalized');
   fpBtn().onclick(); await sleep(20);
   assert(!app.calls.slice(callsBefore).some(c => /unit-change/.test(c.url)), 'Undo sends no unit-change request');
@@ -326,7 +326,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(panel().children[0].className.includes('is-pending') && trig().className.includes('is-pending'), 'back to yellow');
   assert.equal(fpBtn().attrs['aria-label'], undefined);
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
-  assert.equal(fpBtn().textContent, 'Finalize this parameter');
+  assert.equal(fpBtn().textContent, 'Finalize ' + names[0]);
   assert.equal(optTexts()[0], names[0]);
   assert(!optTexts().some(t => t.includes('\u2713')), 'no check mark suffix');
   assert.equal(app.ids.finalize.disabled, true);
@@ -337,12 +337,12 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(optTexts(), names);
   assert.deepEqual(optStates(), names.map((n, j) => j === 0));
   assert(trig().className.includes('is-done'));
-  assert.equal(fpBtn().textContent, 'Undo');
+  assert.equal(fpBtn().textContent, 'Reopen ' + names[0]);
   assert.equal(wrap().title, hintOf(names.slice(1)));
-  pick(FIRST_KEYS[1]); assert.equal(fpBtn().textContent, 'Finalize this parameter');
+  pick(FIRST_KEYS[1]); assert.equal(fpBtn().textContent, 'Finalize ' + names[1]);
   assert(trig().className.includes('is-pending'), 'trigger follows the selected parameter');
   assert.equal(app.ids.finalize.disabled, true);
-  ok('Finalize/Undo this parameter (in the Review panel), select and hover text gate Finalize this submission, save with the draft and restore');
+  ok('Finalize/Reopen buttons named after the parameter (in the Review panel), select and hover text gate Finalize whole submission, save with the draft and restore');
 
   // server refusal is shown as the message
   state = { review: reviewedReview, postError: { status: 409, json: { error: { code: 'parameters_not_reviewed', message: 'Review every parameter before finalizing: Salinity.' } } } };
@@ -363,7 +363,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.deepEqual(body.reviewedParameters, FIRST_KEYS);
   const keys = app.get("Object.keys(D.submissions['1770678690'].series)");
   assert.deepEqual(Object.keys(body.thresholds).sort(), [...keys].sort());
-  assert.equal(lineText(app), 'All parameters finalized. Finalize this submission.');
+  assert.equal(lineText(app), 'All parameters finalized. Finalize whole submission.');
   assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('notes save is debounced, body carries thresholds, status message');
 
@@ -385,18 +385,27 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.get(`thresholds['1770678690|${firstKey}'].range.fail_max = 123; saveThresholds(false);`);
   await sleep(750);
   assert.equal(puts(app).length, 4); assert.equal(puts(app)[3].body.thresholds[firstKey].range.fail_max, 123);
-  ok('threshold edits are saved');
+  // changing a finalized parameter's thresholds reopens that parameter only, so it must be finalized again
+  const edited = app.get('reviewedKey()');
+  assert(!puts(app)[3].body.reviewedParameters.includes(edited), 'the edited parameter was reopened');
+  assert.equal(puts(app)[3].body.reviewedParameters.length, keys.length - 1);
+  assert.equal(app.ids.finalize.disabled, true);
+  assert(app.ids['finalize-parameter'].textContent.startsWith('Finalize '));
+  app.ids['finalize-parameter'].onclick(); await sleep(20);
+  assert.equal(puts(app).length, 5); assert.equal(puts(app)[4].body.reviewedParameters.length, keys.length);
+  assert.equal(app.ids.finalize.disabled, false);
+  ok('threshold edits are saved and reopen the edited finalized parameter');
 
   // decision flow, no second PUT because nothing pending
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(posts(app).length, 1); assert.deepEqual(posts(app)[0].body, { decision: 'finalized' });
-  assert(/^Finalized\. .* PT$/.test(app.ids['review-message'].textContent), app.ids['review-message'].textContent);
+  assert(/^Submission finalized\. .* PT$/.test(app.ids['review-message'].textContent), app.ids['review-message'].textContent);
   assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('finalize posts the decision and shows the status');
 
   // edit after finalize returns to draft
   app.ids.notes.value = 'abc'; app.ids.notes.oninput(); await sleep(750);
-  assert.equal(lineText(app), 'All parameters finalized. Finalize this submission.');
+  assert.equal(lineText(app), 'All parameters finalized. Finalize whole submission.');
   assert.equal(app.ids.submission.options[0].text, '1770678690');
   ok('editing returns to draft');
 
@@ -405,19 +414,40 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app.ids.finalize.onclick(); await sleep(60);
   assert.equal(puts(app).length, 1); assert.equal(posts(app).length, 1);
   assert.deepEqual(posts(app)[0].body, { decision: 'finalized' });
-  assert(/^Finalized\. /.test(app.ids['review-message'].textContent));
+  assert(/^Submission finalized\. /.test(app.ids['review-message'].textContent));
   ok('first decision saves the draft then decides');
 
   // 409 message shown
   state = { review: { ...reviewedReview, exists: true, status: 'needs_another_qa', decidedAt: '2026-11-11T20:00:00Z' },
             postError: { status: 409, json: { error: { code: 'same_reviewer', message: 'A different reviewer must finalize a submission that needs another QA.' } } } };
   app = await bootOpen(makeRoutes(state));
-  assert(/^Finalized\. Needs another QA\./.test(app.ids['review-message'].textContent));
+  assert(/^Submission finalized\. Needs another QA\./.test(app.ids['review-message'].textContent));
   app.ids.finalize.onclick(); await sleep(30);
   assert.equal(puts(app).length, 0);
   assert.equal(app.ids['review-message'].textContent, 'A different reviewer must finalize a submission that needs another QA.');
   assert(app.ids['review-message'].classes.has('error'));
   ok('second reviewer conflict shown, no extra save');
+
+  // reopen one parameter after the whole submission was finalized: it works from any selected parameter
+  state = { review: { ...reviewedReview, exists: true, status: 'finalized', decidedAt: '2026-11-11T20:00:00Z' } };
+  app = await bootOpen(makeRoutes(state));
+  const rn = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
+  assert(/^Submission finalized\. /.test(app.ids['review-message'].textContent));
+  assert.equal(app.ids.finalize.disabled, false);
+  assert.equal(app.ids['finalize-parameter'].hidden, false); assert.equal(app.ids['finalize-parameter'].textContent, 'Reopen ' + rn[0]);
+  app.ids.parameter.value = FIRST_KEYS[1]; app.ids.parameter.onchange();
+  assert.equal(app.ids['finalize-parameter'].textContent, 'Reopen ' + rn[1], 'the button follows the selected parameter');
+  app.ids['finalize-parameter'].onclick(); await sleep(20);
+  assert.equal(puts(app).length, 1);
+  assert.deepEqual(puts(app)[0].body.reviewedParameters, FIRST_KEYS.filter(k => k !== FIRST_KEYS[1]));
+  assert.equal(app.ids['finalize-parameter'].textContent, 'Finalize ' + rn[1]);
+  assert.equal(lineText(app), 'Next parameter to review: ' + rn[1], 'the finalized status is gone and the reopened parameter is next');
+  assert.equal(app.ids.finalize.disabled, true);
+  assert(!posts(app).length, 'reopening a parameter never posts a decision');
+  app.ids['finalize-parameter'].onclick(); await sleep(20);
+  assert.deepEqual([...puts(app)[1].body.reviewedParameters].sort(), [...FIRST_KEYS].sort());
+  assert.equal(app.ids.finalize.disabled, false);
+  ok('a finalized parameter can be reopened and finalized again, also after the whole submission was finalized');
 
   // save failure
   state = { putError: true }; app = await bootOpen(makeRoutes(state));
@@ -461,20 +491,20 @@ const ok = (name) => { passed++; console.log('ok', name); };
     st.putError = false; await save('z');
     assert.equal(line(), 'Next parameter to review: ' + nm[1]); assert(!box().classes.has('error'));
     // every parameter finalized
-    for (const key of FIRST_KEYS) { pk(key); if (a.ids['finalize-parameter'].textContent !== 'Undo') { a.ids['finalize-parameter'].onclick(); await sleep(20); } }
-    assert.equal(line(), 'All parameters finalized. Finalize this submission.'); assert.equal(box().children.length, 0);
+    for (const key of FIRST_KEYS) { pk(key); if (!a.ids['finalize-parameter'].textContent.startsWith('Reopen')) { a.ids['finalize-parameter'].onclick(); await sleep(20); } }
+    assert.equal(line(), 'All parameters finalized. Finalize whole submission.'); assert.equal(box().children.length, 0);
     // Undo names the parameter again, even when it is the only one left
     pk(FIRST_KEYS[1]); a.ids['finalize-parameter'].onclick(); await sleep(20);
     assert.equal(line(), 'Next parameter to review: ' + nm[1]);
     // submission change and reopen
     a.ids['finalize-parameter'].onclick(); await sleep(20);
-    assert.equal(line(), 'All parameters finalized. Finalize this submission.');
+    assert.equal(line(), 'All parameters finalized. Finalize whole submission.');
     assert(!/(–|—)/.test(line()));
     // finalized submission keeps its message
     a.ids.finalize.onclick(); await sleep(30);
-    assert(/^Finalized\. .* PT$/.test(line()), line());
+    assert(/^Submission finalized\. .* PT$/.test(line()), line());
     pk(FIRST_KEYS[0]);
-    assert(/^Finalized\. .* PT$/.test(line()), 'still finalized after a parameter change');
+    assert(/^Submission finalized\. .* PT$/.test(line()), 'still finalized after a parameter change');
   }
   ok('progress line names the next parameter, link selects it, errors override, all-finalized and finalized texts');
 

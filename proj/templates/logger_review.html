@@ -195,15 +195,15 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Choose an estuary, a year and a Submission ID, then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click Finalize this parameter in the Review Panel when you finish it; the button then reads Undo, which makes that parameter yellow again so you can change it. Undo only affects the parameter, not a finalized submission.</li>
+      <li>Choose an estuary, a year and a Submission ID, then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click the button above Finalize whole submission in the Review Panel when you finish the parameter; it is named after the parameter under review, for example Finalize Depth, and it finalizes only that parameter. The button then reads Reopen Depth, which makes that parameter yellow again so you can change it and finalize it again. To reopen a different parameter, select it in the Parameter dropdown first. Reopening works at any time, also after the whole submission was finalized, and it only affects that parameter.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. Removed periods are listed below, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
-      <li>Removed from other submissions lists periods already removed in other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
-      <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize this submission, below Finalize this parameter, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
-      <li>Editing a finalized review returns it to Draft and removes its rows from the final table.</li>
+      <li>Removed from other submissions lists periods you already removed in your other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
+      <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize whole submission, below the parameter button, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
+      <li>Editing a finalized review, or reopening one of its parameters, returns it to Draft and removes its rows from the final table. Changing the thresholds or the unit of a finalized parameter reopens that parameter.</li>
     </ul>
   </section>
   <p id="app-message" class="message" role="status" hidden></p>
@@ -300,8 +300,8 @@
       </div>
       <label id="notes-field" class="notes-field" for="notes">Notes<textarea id="notes"></textarea></label>
       <div id="review-actions" class="review-actions">
-        <button id="finalize-parameter" type="button" hidden>Finalize this parameter</button>
-        <span id="finalize-wrap" class="finalize-wrap"><button id="finalize" type="button">Finalize this submission</button></span>
+        <button id="finalize-parameter" type="button" hidden>Finalize parameter</button>
+        <span id="finalize-wrap" class="finalize-wrap"><button id="finalize" type="button">Finalize whole submission</button></span>
         <span id="finalize-hint" class="sr-only"></span>
       </div>
       <p id="review-message" class="message" role="status" hidden></p>
@@ -397,7 +397,7 @@ function showReview(review) {
   const text=reviewStatusText(review), id=loadedSubmission;
   if (text!==null||!id) { message('review-message',reviewStatus(review),!!review._error); return; }
   const multi=isMultiSensor(id), next=nextParameter(id);
-  if (!next) { message('review-message',multi?MULTI_MESSAGE:'All parameters finalized. Finalize this submission.'); return; }
+  if (!next) { message('review-message',multi?MULTI_MESSAGE:'All parameters finalized. Finalize whole submission.'); return; }
   message('review-message','Next parameter to review: ');
   const box=$('review-message'), link=document.createElement('button');
   link.type='button'; link.className='text-button next-link'; link.textContent=next[1];
@@ -415,7 +415,7 @@ function reviewStatusText(review) {
   if (review.status==='draft') return null;
   const date=new Date(review.decidedAt||Date.now()).toLocaleString('en-US',{timeZone:'America/Los_Angeles'});
   if (review.status==='rejected') return 'Rejected. ' + date + ' PT';
-  return (review.status==='needs_another_qa'?'Finalized. Needs another QA. ':'Finalized. ') + date + ' PT';
+  return (review.status==='needs_another_qa'?'Submission finalized. Needs another QA. ':'Submission finalized. ') + date + ' PT';
 }
 function fromServer(r) {
   return {notes:r.notes||'', removeFails:r.removeFails===true, removedPeriods:cleanPeriods(r.removedPeriods), keptPeriods:cleanPeriods(r.keptPeriods),
@@ -497,8 +497,16 @@ function saveNotes() {
   review.notes=$('notes').value;
   scheduleSave(loadedSubmission,NOTES_DELAY);
 }
+// Changing the thresholds or unit of a finalized parameter reopens it, so a finalized parameter never holds unreviewed changes.
+function reopenSelected() {
+  const id=loadedSubmission, key=reviewedKey(), review=id?readReview(id):null;
+  if (!review||!key||!(review.reviewedParameters||[]).includes(key)) return;
+  review.reviewedParameters=review.reviewedParameters.filter(k=>k!==key);
+  buildParameterSelect(); renderReviewed(); setReviewBusy(false);
+}
 function saveThresholds(immediate) {
   if (!loadedSubmission) return;
+  reopenSelected();
   scheduleSave(loadedSubmission,immediate?0:NOTES_DELAY);
 }
 function saveRemoval(change) {
@@ -711,12 +719,18 @@ function setReviewBusy(busy) {
   if (hint) { wrap.title=hint; wrap.setAttribute('data-hint',hint); wrap.setAttribute('tabindex','0'); wrap.setAttribute('aria-describedby','finalize-hint'); $('finalize').setAttribute('aria-describedby','finalize-hint'); }
   else { wrap.title=''; for (const a of ['data-hint','tabindex','aria-describedby']) wrap.removeAttribute(a); $('finalize').removeAttribute('aria-describedby'); }
 }
+// The parameter button names the parameter under review and says what it does: Finalize Depth finalizes only Depth,
+// Reopen Depth makes it reviewable again. It works the same whether or not the whole submission is finalized.
+function parameterName(id,key) {
+  const found=seriesNames(id).find(([k])=>k===key);
+  return found?found[1]:'parameter';
+}
 function renderReviewed() {
   const id=loadedSubmission, key=reviewedKey();
   const done=new Set(id?readReview(id).reviewedParameters||[]:[]), on=!!id&&!!key&&done.has(key);
   $('finalize-parameter').hidden=!id||!key;
-  $('finalize-parameter').textContent=on?'Undo':'Finalize this parameter';
-  if (on) $('finalize-parameter').setAttribute('aria-label','Undo finalize this parameter'); else $('finalize-parameter').removeAttribute('aria-label');
+  $('finalize-parameter').textContent=id&&key?(on?'Reopen ':'Finalize ')+parameterName(id,key):'Finalize parameter';
+  $('finalize-parameter').removeAttribute('aria-label');
 }
 function renderTestToggles() {
   const box=$('test-toggles'), key=reviewedKey();
@@ -1303,9 +1317,9 @@ const TOUR_STEPS=[
   {id:'unit-question',area:'review',title:'Check the unit',text:'If the failures look like a unit mistake, answer Yes and pick the correct unit. This only records the request. Finalizing the parameter sends the data manager the fix for the raw data.'},
   {id:'remove-fails-row',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test.'},
   {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Mark a period as good works the same way.'},
-  {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
+  {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods you removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
   {id:'notes-field',area:'review',title:'Notes',text:'Notes save as you type.'},
-  {id:'review-actions',area:'review',title:'Finalize',text:'Finalize this parameter when you are done with it. Once every parameter is finalized, Finalize this submission saves the reviewed data.'},
+  {id:'review-actions',area:'review',title:'Finalize',text:'The first button finalizes only the parameter under review, for example Finalize Depth, and then reads Reopen Depth if you need to change it. Once every parameter is finalized, Finalize whole submission saves the reviewed data.'},
   {id:'tour-start',area:'controls',title:'Replay the tour',text:'Click Take the tour to see this again.'}
 ];
 let tour=null;
