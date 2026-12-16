@@ -122,6 +122,7 @@
   .scope-option { flex-direction:row; align-items:center; gap:8px; min-height:28px; color:var(--ink); font-size:.875rem; font-weight:400; cursor:pointer; }
   .scope-option input { width:16px; height:16px; flex:none; padding:0; accent-color:var(--blue); }
   .fails-block { display:flex; flex-direction:column; gap:8px; min-width:0; }
+  .fails-impact { margin:0; color:var(--ink); font-size:.9375rem; font-weight:500; font-variant-numeric:tabular-nums; }
   .period-scroll { max-height:min(38vh,320px); overflow:auto; border:1px solid var(--border); border-radius:8px; }
   .period-group + .period-group { border-top:1px solid var(--border); }
   .period-group-title { display:block; padding:6px 8px 2px; }
@@ -215,6 +216,7 @@
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. In the same form, choose All parameters, or Chosen parameters and tick the ones to remove, when only some probes were affected (a fouled DO probe removes only DO, a sensor out of the water removes all). Removed periods are listed in a table below, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
+      <li>Remove failing points removes every reading that fails a QC test. Under All parameters or Chosen parameters, a line such as 412 points, 0.8% of 51,230 shows how many failed readings it removes and their share of all the readings of the parameters it covers, even while it is off, so you can judge it before turning it on. Readings already inside a removed or good period are not counted again.</li>
       <li>Removed from other submissions lists periods you already removed in your other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize whole submission, below the parameter button, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
       <li>Editing a finalized review, or reopening one of its parameters, returns it to Draft and removes its rows from the final table. Changing the thresholds or the unit of a finalized parameter reopens that parameter.</li>
@@ -280,6 +282,7 @@
           </div>
           <div id="fails-scope-list" class="scope-list" hidden></div>
         </fieldset>
+        <p id="fails-impact" class="fails-impact" role="status" hidden></p>
       </div>
       <div id="period-block" class="period-block">
         <span id="periods-label" class="group-label">Periods</span>
@@ -1406,7 +1409,41 @@ function renderPlot() {
     lastSig=sig;lastSub=sub;
   });
 }
+// Impact of Remove failing points: the failed readings of the parameters in scope that it would remove, and their share of all
+// the readings of those parameters. A reading already inside a removal period or a good period is not counted again.
+const flagCache = {};
+function anyFlags(id,s) {
+  const th=thresholdsFor(id), sig=JSON.stringify(th), key=seriesKey(id), hit=flagCache[key];
+  if (hit&&hit.sig===sig&&hit.n===s.x.length) return hit.any;
+  const flags=QC.run({...s,x:Float64Array.from(s.x,v=>v===null?NaN:v)},th), any=QC.worst(flags);
+  flagCache[key]={sig,n:s.x.length,any};
+  return any;
+}
+function failImpact() {
+  const id=$('submission').value, sub=D.submissions[id]; if (!sub||loadedSubmission!==id) return null;
+  const review=readReview(id);
+  let fails=0,total=0;
+  for (const [sid,s] of Object.entries(sub.series)) {
+    if (!appliesTo(review.removeFailsParameters,s.parameter)) continue;
+    const any=anyFlags(sid,s), kept=forParam(review.keptPeriods,s.parameter), gone=forParam(review.removedPeriods,s.parameter);
+    for (let i=0;i<s.x.length;i++) {
+      if (s.x[i]===null||s.x[i]===undefined) continue;
+      total++;
+      if (any[i]===4&&!insidePeriod(kept,s.timestamps[i])&&!insidePeriod(gone,s.timestamps[i])) fails++;
+    }
+  }
+  return {fails,total};
+}
+const percentText = (n,total) => !total||!n?'0%':(100*n/total<0.1?'<0.1%':(100*n/total).toFixed(1)+'%');
+function renderImpact() {
+  const impact=failImpact(), box=$('fails-impact');
+  box.hidden=!impact;
+  if (!impact) { box.textContent=''; return; }
+  const num=n=>n.toLocaleString('en-US');
+  box.textContent=num(impact.fails)+(impact.fails===1?' point, ':' points, ')+percentText(impact.fails,impact.total)+' of '+num(impact.total);
+}
 function draw() {
+  renderImpact();
   const n=plottedEntries().length;
   $('plot').hidden=!n;$('plot-empty').hidden=!!n;$('plot-instruction').hidden=!n;
   const pk=activePick();
@@ -1481,7 +1518,7 @@ const TOUR_STEPS=[
   {id:'plot-card',area:'plot',title:'The plot',text:'Drag to zoom and double-click to reset. Hover a point to see its time, value and flags.'},
   {id:'parameter-picker',area:'plot',title:'Plot parameters',text:'Add other parameters from this submission to compare them on the same time axis. Only the parameter under review is tested.'},
   {id:'unit-question',area:'review',title:'Check the unit',text:'If the failures look like a unit mistake, answer Yes and pick the correct unit. This only records the request. Finalizing the parameter sends the data manager the fix for the raw data.'},
-  {id:'fails-block',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test. Pick Chosen parameters to limit it to some parameters, for example when only one probe is bad.'},
+  {id:'fails-block',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test. Pick Chosen parameters to limit it to some parameters, for example when only one probe is bad. The line under it shows how many points would be removed and what share of the readings that is.'},
   {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Choose All parameters, or Chosen parameters when only some probes were affected. Mark a period as good works the same way.'},
   {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods you removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
   {id:'removed-block',area:'review',title:'Removed periods',text:'Every removed period is listed here, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings the period back.'},

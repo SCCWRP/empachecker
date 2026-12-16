@@ -176,6 +176,50 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.equal(json(lastPut(a).removedPeriods)[0].note, 'y');
     ok('editing a period note reopens nothing and still works after Finalize whole submission');
   }
+  // ---- feature 4: impact of Remove failing points
+  {
+    const a = await open();
+    const realCount = p => a.get(`Object.values(currentSubmission().series).filter(s=>s.parameter==='${p}').reduce((n,s)=>n+s.x.filter(v=>v!==null).length,0)`);
+    const total = PARAMS.reduce((n, p) => n + realCount(p), 0);
+    assert.equal(a.ids['fails-impact'].hidden, false);
+    const fmt = (n, t) => `${n.toLocaleString('en-US')} ${n === 1 ? 'point' : 'points'}, ${a.get(`percentText(${n},${t})`)} of ${t.toLocaleString('en-US')}`;
+    // shown while the switch is off: it says what turning it on would remove. Default thresholds first.
+    const defaultFails = a.get('failImpact().fails');
+    a.ids['remove-fails'].checked = true; a.ids['remove-fails'].onchange(); await sleep(30);
+    const removedByPlot = PARAMS.reduce((n, p) => n + removedCount(a, p), 0);
+    assert.equal(a.get('failImpact().fails'), removedByPlot, 'the number matches what the plot removes');
+    assert.equal(a.get('failImpact().total'), total);
+    assert.equal(a.ids['fails-impact'].textContent, fmt(removedByPlot, total));
+    // every reading fails: all of them, 100%
+    a.get(`for (const k of Object.keys(currentSubmission().series)) thresholdsFor(k).range={fail_min:null,suspect_min:null,suspect_max:null,fail_max:-100000}; draw();`);
+    assert.equal(a.ids['fails-impact'].textContent, fmt(total, total)); assert(/, 100\.0% of /.test(a.ids['fails-impact'].textContent));
+    // only the chosen parameters count, in the numerator and in the total
+    a.ids['fails-scope-some'].checked = true; a.ids['fails-scope-some'].onchange(); await sleep(30);
+    assert.equal(a.ids['fails-impact'].textContent, fmt(realCount(PARAMS[0]), realCount(PARAMS[0])));
+    clickBox(a, 'fails', PARAMS[2], true); await sleep(30);
+    assert.equal(a.ids['fails-impact'].textContent, fmt(realCount(PARAMS[0]) + realCount(PARAMS[2]), realCount(PARAMS[0]) + realCount(PARAMS[2])));
+    // readings already inside a removal period or a good period are not counted again
+    const stamps = a.get('allStamps()');
+    a.ids['remove-open'].onclick(); a.ids['remove-start'].value = stamps[0].slice(0, 16); a.ids['remove-end'].value = stamps[9].slice(0, 16); a.ids['remove-add'].onclick(); await sleep(30);
+    const n2 = realCount(PARAMS[0]) + realCount(PARAMS[2]);
+    assert.equal(a.get('failImpact().fails'), n2 - 20);
+    a.ids['keep-open'].onclick(); a.ids['keep-start'].value = stamps[20].slice(0, 16); a.ids['keep-end'].value = stamps[24].slice(0, 16); a.ids['keep-add'].onclick(); await sleep(30);
+    assert.equal(a.get('failImpact().fails'), n2 - 20 - 10);
+    // changing a threshold updates it right away
+    a.get(`thresholdsFor(reviewedKey()).range={fail_min:null,suspect_min:null,suspect_max:null,fail_max:1e9}; draw();`);
+    assert(a.get('failImpact().fails') < n2 - 30);
+    // formatting
+    assert.equal(a.get('percentText(412,51230)'), '0.8%'); assert.equal(a.get('percentText(0,50)'), '0%'); assert.equal(a.get('percentText(1,100000)'), '<0.1%');
+    assert.equal(a.get('percentText(5,100)'), '5.0%'); assert.equal(a.get('percentText(3,0)'), '0%');
+    assert.equal((412).toLocaleString('en-US') + ' points, ' + a.get('percentText(412,51230)') + ' of ' + (51230).toLocaleString('en-US'), '412 points, 0.8% of 51,230');
+    assert(defaultFails >= 0);
+    ok('Remove failing points shows how many points and what percent of the parameters in scope');
+  }
+  {
+    const empty = boot(makeRoutes({}), {}); // before anything loads there is nothing to show
+    assert.equal(empty.ids['fails-impact'].hidden, true);
+    ok('no impact line before a submission is open');
+  }
   console.log('page feature tests passed', passed);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
