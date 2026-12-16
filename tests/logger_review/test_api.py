@@ -411,7 +411,7 @@ def test_reviewed_parameters_round_trip_and_missing_means_empty(store):
 def test_decision_needs_every_parameter_reviewed(store, decision):
     c = make(store)
     keys = series_keys(c)
-    labels = [c.get(f"/logger-review/api/submissions/{SID}").get_json()["submission"]["series"][k]["label"] for k in keys]
+    labels = [c.get(f"/logger-review/api/submissions/{SID}").get_json()["submission"]["series"][k]["title"] for k in keys]
     r = decide(c, decision)                                           # nothing saved at all
     assert r.status_code == 409 and r.get_json()["error"]["code"] == "parameters_not_reviewed"
     prefix = "Review every parameter before finalizing: "

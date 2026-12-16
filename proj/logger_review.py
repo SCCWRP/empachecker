@@ -327,7 +327,7 @@ def require_all_reviewed(rows, reviewed, sites):
     counts = {}
     for s in series:
         counts[s.parameter] = counts.get(s.parameter, 0) + 1
-    names = [sr.LABELS.get(s.parameter, s.parameter) + (f" ({s.unit})" if counts[s.parameter] > 1 else "") for s in missing]
+    names = [sr.TITLES.get(s.parameter, s.parameter) + (f" ({s.unit})" if counts[s.parameter] > 1 else "") for s in missing]
     raise ApiError(409, "parameters_not_reviewed", "Review every parameter before finalizing: " + ", ".join(names) + ".")
 
 
@@ -419,7 +419,7 @@ def my_submissions():
         rv = reviews.get(sid)
         status = DIRECTORY_STATUS.get(rv["status"], "in_progress") if rv else "not_started"
         done = {series_parameter(k) for k in (rv or {}).get("reviewedParameters", [])}
-        params = [{"key": p, "label": sr.LABELS.get(p, p), "finalized": status == "finalized" or p in done}
+        params = [{"key": p, "label": sr.TITLES.get(p, p), "finalized": status == "finalized" or p in done}
                   for p in sp["parameters"]]
         items.append({"submissionId": str(sid), "estuaryName": sp.get("estuaryname"), "siteId": sp.get("siteid"),
                       "station": sp.get("station"), "sensorType": sp.get("sensortype"),
@@ -647,7 +647,7 @@ def start_unit_refresh(app, user):
 def unit_json(r):
     return {"id": r["objectid"], "submissionId": str(r["submissionid"]), "siteId": r.get("siteid"),
             "station": r.get("stationno"), "sensorType": r.get("sensortype"), "sensorId": r.get("sensorid"),
-            "parameter": r["parameter"], "label": sr.LABELS.get(r["parameter"], r["parameter"]),
+            "parameter": r["parameter"], "label": sr.TITLES.get(r["parameter"], r["parameter"]),
             "recordedUnit": r["recorded_unit"], "values": r.get("n_values"),
             "mean": r.get("series_mean"), "usualMean": r.get("usual_mean"), "ratio": r.get("ratio"),
             "flagged": bool(r.get("flagged")), "lastChecked": r.get("last_checked_date"),

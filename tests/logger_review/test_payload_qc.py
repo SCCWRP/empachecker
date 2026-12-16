@@ -24,7 +24,7 @@ def test_payload_shape(payloads, rows_by_sid):
     assert d["id"] == "1729879198" and d["start"] == "2024-04-01T00:00:00" and d["end"] == "2024-04-03T09:45:00"
     assert set(d) == {"id", "meta", "row_count", "start", "end", "series"}
     for key, s in d["series"].items():
-        assert set(s) == {"parameter", "label", "unit", "sensor", "t", "timestamps", "zones", "objectids", "x", "interval",
+        assert set(s) == {"parameter", "label", "title", "unit", "sensor", "t", "timestamps", "zones", "objectids", "x", "interval",
                           "nsteps", "mult", "defaults", "known_units", "unit_choices"}
         assert len(s["t"]) == len(s["x"]) == len(s["timestamps"]) == len(s["objectids"])
         assert key.count("|") == 5

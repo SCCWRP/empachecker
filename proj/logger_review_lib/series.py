@@ -31,6 +31,12 @@ def base_param(p):
 
 
 LABELS = {p: "raw_" + p for p in PARAMS}   # the exact raw column each series is read from (Duy: no interpreted names)
+# What the reviewer reads in buttons, chips, pickers and messages. LABELS stays the raw column name because the
+# plot legend and axis deliberately show it (11-18 meeting); everything else uses the title.
+TITLES = {"h2otemp": "Temperature", "true_conductivity": "Conductivity (true)", "specific_conductivity": "Conductivity (specific)",
+          "salinity": "Salinity", "do": "Dissolved oxygen", "do_pct": "DO % saturation", "depth": "Depth", "pressure": "Pressure",
+          "atmospheric_pressure": "Atmospheric pressure", "qvalue": "Q value", "ph": "pH", "turbidity": "Turbidity",
+          "chlorophyll": "Chlorophyll", "orp": "ORP"}
 OFFSET_HOURS = {"UTC": 0, "PDT": 7, "PST": 8}
 MISSING_VALUE = -88
 
@@ -259,7 +265,7 @@ def series_payload(s, cfg=None, options=None):
     # whole seconds since the first reading, computed so it works on pandas 1.5 and newer
     whole = s.utc.dt.floor("s")
     sec = (whole - whole.iloc[0]).dt.total_seconds().astype("int64")
-    return {"parameter": s.parameter, "label": LABELS[s.parameter], "unit": s.unit,
+    return {"parameter": s.parameter, "label": LABELS[s.parameter], "title": TITLES[s.parameter], "unit": s.unit,
             "sensor": f"{s.identity[0]}, station {_station_text(s.identity[1])}, {s.identity[2]} {s.identity[3]}",
             "t": list(map(int, sec)),
             "timestamps": [r["samplecollectiontimestamp"] for r in s.rows],

@@ -4,7 +4,7 @@ const { boot, sleep, html, assert } = require('./page_harness');
 const dir = process.argv[2];
 const payload = id => JSON.parse(fs.readFileSync(path.join(dir, 'payload_' + id + '.json'), 'utf8'));
 const IDS = ['1770678690', '1770672364', '1729879198'];
-const DIRECTORY = id => ({ submissionId: id, estuaryName: 'Bolsa Chica', siteId: 'S1', station: 2, sensorType: 'troll', years: [2024], parameters: [{ key: 'depth', label: 'raw_depth', finalized: true }, { key: 'ph', label: 'raw_ph', finalized: false }], parameterCount: 2, finalizedCount: 1, status: 'in_progress', statusLabel: 'In progress', lastEdited: '2026-12-01T10:00:00+00:00' });
+const DIRECTORY = id => ({ submissionId: id, estuaryName: 'Bolsa Chica', siteId: 'S1', station: 2, sensorType: 'troll', years: [2024], parameters: [{ key: 'depth', label: 'Depth', finalized: true }, { key: 'ph', label: 'pH', finalized: false }], parameterCount: 2, finalizedCount: 1, status: 'in_progress', statusLabel: 'In progress', lastEdited: '2026-12-01T10:00:00+00:00' });
 const emptyReview = { exists: false, status: 'draft', notes: '', removeFails: false, removedPeriods: [], keptPeriods: [], reviewedParameters: [], thresholds: null };
 const FIRST_KEYS = Object.keys(payload('1770678690').series);
 // the default review of the fake server has every parameter of the first submission reviewed
@@ -206,7 +206,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(first.children[7].children[0].textContent, 'Finalized'); assert.equal(first.children[6].children[0].children[1].textContent, '2 of 2 finalized');
     // chips: green with a dot when finalized, grey otherwise
     const chips = d.ids['dir-body'].children[0].children[5].children[0].children;
-    assert.deepEqual(chips.map(c => [c.textContent, c.className]), [['raw_depth', 'chip done'], ['raw_ph', 'chip']]);
+    assert.deepEqual(chips.map(c => [c.textContent, c.className]), [['Depth', 'chip done'], ['pH', 'chip']]);
     // tiles show counts, All is highlighted by default, and a click filters the table
     const tile = k => d.ids['dir-tiles'].children.find(t => t.dataset.status === k);
     assert.deepEqual(d.ids['dir-tiles'].children.map(t => [t.dataset.status, t.children[0].textContent, t.attrs['aria-pressed']]),
@@ -258,7 +258,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const optStates = () => app.ids.parameter.options.map(o => { assert(/\bis-(done|pending)\b/.test(o.className)); return o.className.includes('is-done'); });
   const panel = () => app.ids.parameter.children[1];
   const trig = () => app.ids.parameter.children[0];
-  const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
+  const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.title)");
   assert.equal(app.ids.parameter.tagName, 'DIV'); assert.equal(typeof app.ids.parameter.add, 'function');
   assert.deepEqual(app.ids.parameter.options.map(o => o.value), FIRST_KEYS);
   assert.deepEqual(optTexts(), names);
@@ -425,7 +425,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // reopen one parameter after the whole submission was finalized: it works from any selected parameter
   state = { review: { ...reviewedReview, exists: true, status: 'finalized', decidedAt: '2026-11-11T20:00:00Z' } };
   app = await bootOpen(makeRoutes(state));
-  const rn = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
+  const rn = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.title)");
   assert(/^Submission finalized\. /.test(app.ids['review-message'].textContent));
   assert.equal(app.ids.finalize.disabled, false);
   assert.equal(app.ids['finalize-parameter'].hidden, false); assert.equal(app.ids['finalize-parameter'].textContent, 'Reopen ' + rn[0]);
@@ -454,7 +454,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   {
     const st = { review: { ...emptyReview, exists: true, reviewedParameters: [FIRST_KEYS[0]] } };
     const a = await bootOpen(makeRoutes(st));
-    const nm = a.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)");
+    const nm = a.get("Object.values(D.submissions['1770678690'].series).map(s=>s.title)");
     assert(nm.length >= 3);
     const box = () => a.ids['review-message'], line = () => lineText(a);
     const pk = key => { a.ids.parameter.value = key; a.ids.parameter.onchange(); };
@@ -702,7 +702,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     a.ids['finalize-parameter'].onclick(); await sleep(100);
     assert.equal(unitPosts(a).length, 1);
     assert.deepEqual(unitPosts(a)[0].body, { seriesKey: kp, unit: 'kPa' });
-    assert.equal(a.ids['app-message'].textContent, 'Unit change request sent for raw_pressure.');
+    assert.equal(a.ids['app-message'].textContent, 'Unit change request sent for Pressure.');
     assert.equal(a.ids['app-message'].classes.has('error'), false);
     assert(a.calls.findIndex(c => c.method === 'PUT') < a.calls.findIndex(c => c.url.endsWith('/unit-change')), 'the draft is saved first');
     // reopen does not call the endpoint, finalizing again after it was sent does not either
@@ -996,7 +996,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   app = await bootOpen(mroutes);
   assert.equal(app.ids.finalize.disabled, true);
   assert(lineText(app).includes('This submission has more than one sensor and cannot be finalized here yet.'));
-  assert.equal(app.ids['finalize-wrap'].title, 'Finalize each parameter first: ' + app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.label)").join(', ') + '.');
+  assert.equal(app.ids['finalize-wrap'].title, 'Finalize each parameter first: ' + app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.title)").join(', ') + '.');
   app.ids.notes.value = 'draft'; app.ids.notes.oninput(); await sleep(750);
   assert.equal(app.calls.filter(c => c.method === 'PUT').length, 1);   // drafts still save
   ok('multi sensor submission: decision buttons disabled, drafts save');

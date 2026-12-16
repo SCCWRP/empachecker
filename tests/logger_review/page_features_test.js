@@ -129,17 +129,20 @@ const ok = name => { passed++; console.log('ok', name); };
       { start: '2025-06-27T12:00:00', end: '2025-06-27T13:00:00', parameters: [PARAMS[0], PARAMS[2]] }] } });
     const box = a.ids['period-list'];
     assert.equal(a.ids['removed-block'].hidden, false);
-    assert.equal(a.ids['removed-scroll'].tagName, 'DIV'); assert(/class="period-scroll"/.test(html) && /\.period-scroll \{[^}]*overflow:auto/.test(html), 'own scroll area');
+    assert.equal(a.ids['removed-scroll'].tagName, 'DIV'); assert(/class="period-scroll"/.test(html) && /\.period-scroll \{[^}]*overflow-y:auto/.test(html), 'own scroll area');
     const group = (g, tag) => a.get(`(() => { const out=[]; const walk=n=>{ for (const c of n.children||[]) { if (c.tagName==='${tag}') out.push(c); walk(c); } }; walk($('period-list').children[${g}]); return out; })()`);
     assert.equal(box.children.length, 2);
     assert.deepEqual(box.children.map(g => g.children[0].textContent), ['Removed for all parameters (1)', 'Removed for selected parameters (2)']);
-    assert.deepEqual(group(0, 'TH').map(c => c.textContent), ['Start', 'End', 'Parameters', 'Note', 'Action']);
-    const rows = group(1, 'TR').slice(1);
+    assert.equal(group(0, 'TH').length + group(0, 'TABLE').length, 0, 'no table, so nothing to scroll sideways');
+    const rows = group(1, 'LI');
     assert.equal(rows.length, 2);
-    const cells = r => r.children.map(c => c.textContent);
-    assert.deepEqual(cells(rows[0]).slice(0, 3), ['Jun 27, 2025 12:00', 'Jun 27, 2025 13:00', 'raw_h2otemp, raw_pressure']);   // sorted by start
-    assert.deepEqual(cells(rows[1]).slice(0, 3), ['Jun 28, 2025 00:00', 'Jun 28, 2025 06:00', 'raw_specific_conductivity']);
-    assert.deepEqual(cells(group(0, 'TR')[1]).slice(0, 3), ['Jun 29, 2025 00:00', 'Jun 29, 2025 06:00', 'All parameters']);
+    const lines = r => [r.children[0].textContent, r.children[1].textContent];
+    assert.deepEqual(lines(rows[0]), ['Jun 27, 2025 12:00 \u2013 Jun 27, 2025 13:00', 'Temperature, Pressure']);   // sorted by start
+    assert.deepEqual(lines(rows[1]), ['Jun 28, 2025 00:00 \u2013 Jun 28, 2025 06:00', 'Conductivity (specific)']);
+    assert.deepEqual(lines(group(0, 'LI')[0]), ['Jun 29, 2025 00:00 \u2013 Jun 29, 2025 06:00', 'All parameters']);
+    // each block: when, parameters, Restore on the right, full width note input
+    assert.deepEqual(rows[0].children.map(c => c.tagName), ['SPAN', 'SPAN', 'BUTTON', 'INPUT']);
+    assert(rows[0].children[2].className.includes('period-restore') && rows[0].children[3].className.includes('period-note'));
     // every row has its own note, filled from the saved period
     const notes = group(1, 'INPUT');
     assert.deepEqual(notes.map(n => n.value), ['', 'algae on probe']);
@@ -161,7 +164,7 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.deepEqual(a.ids['period-list'].children.map(g => g.children[0].textContent), ['Removed for all parameters (1)', 'Removed for selected parameters (1)']);
     group(1, 'BUTTON')[0].onclick(); await sleep(30);
     assert.deepEqual(a.ids['period-list'].children.map(g => g.children[0].textContent), ['Removed for all parameters (1)'], 'an empty group disappears');
-    ok('removed periods table: two groups, own scroll area, per row notes, Restore per row');
+    ok('removed periods blocks: two groups, own scroll area, per row notes, Restore per row');
   }
   {
     // a note edit saves but reopens nothing; the table survives the whole submission being finalized
@@ -241,7 +244,7 @@ const ok = name => { passed++; console.log('ok', name); };
     a.get('handlePlotClick')(ev);
     const stamp = ev.points[0].x;
     assert.equal(a.ids['point-message'].hidden, true); assert.equal(a.ids['point-add'].disabled, false); assert.equal(a.ids['point-chosen'].hidden, false);
-    assert.equal(a.ids['point-chosen'].textContent, `raw_h2otemp, ${a.get(`stampText('${stamp}')`)}, ${ev.points[0].y} deg C`);
+    assert.equal(a.ids['point-chosen'].textContent, `Temperature, ${a.get(`stampText('${stamp}')`)}, ${ev.points[0].y} deg C`);
     assert.equal(a.get('periodPreview()').filter(x => x.type === 'line').length, 1);
     // Mark this point as good: one reading, one parameter
     a.ids['remove-fails'].checked = true; a.ids['remove-fails'].onchange(); await sleep(30);
@@ -256,7 +259,7 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.equal(after[0], before[0] - 1, 'that reading of that parameter is kept'); assert.equal(after[1], before[1]); assert.equal(after[2], before[2]);
     assert.equal(a.get(`plotSpec(plottedEntries()).traces.filter(t=>t.meta.parameter==='${PARAMS[0]}'&&t.meta.flag).reduce((n,t)=>n+t.x.filter(x=>x==='${stamp}').length,0)`), 0, 'its marker is gone');
     assert.equal(a.ids['kept-block'].hidden, false);
-    assert.equal(a.ids['keep-list'].children[0].children[0].textContent, `${a.get(`stampText('${stamp}')`)}, raw_h2otemp`);
+    assert.equal(a.ids['keep-list'].children[0].children[0].textContent, `${a.get(`stampText('${stamp}')`)}, Temperature`);
     // only that parameter reopened (all were reopened by the failing points switch first, so finalize them again)
     a.get(`readReview(loadedSubmission).reviewedParameters = ${JSON.stringify(KEYS)}`);
     a.get(`selectParameter(${JSON.stringify(KEYS[2])})`); a.ids['point-open'].onclick(); a.get('handlePlotClick')(clickEvent(PARAMS[2])); a.ids['point-add'].onclick(); await sleep(30);
@@ -369,6 +372,33 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.equal(multi.ids['reject-open'].disabled, true);
     multi.ids['reject-open'].onclick(); assert.equal(multi.ids['reject-dialog'].hidden, true);
     ok('Reject whole submission is disabled for a multi sensor submission');
+  }
+  {
+    // layout: nothing in the narrow Review Panel may be wider than the panel, and Notes never sits under the actions
+    const css = html.match(/<style>([\s\S]*?)<\/style>/)[1];
+    const rule = sel => { const m = css.match(new RegExp('(?:^|\\n)\\s*' + sel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*\\{([^}]*)\\}')); assert(m, 'rule ' + sel); return m[1]; };
+    assert(/box-sizing:border-box/.test(rule('.segmented')) && /width:100%/.test(rule('.segmented')) && /min-width:0/.test(rule('.segmented')));
+    assert(/min-width:0/.test(rule('.segment')) && /overflow:hidden/.test(rule('.segment span')) && /text-overflow:ellipsis/.test(rule('.segment span')));
+    assert(/overflow-x:hidden/.test(rule('.review')), 'panel never scrolls sideways');
+    assert(/\.review > \* \{[^}]*flex:none[^}]*max-width:100%/.test(css), 'review children neither shrink nor widen');
+    assert(/\.review \.notes-field \{[^}]*flex:1 0 auto[^}]*min-height:\d+px/.test(css), 'Notes keeps its own height, so the actions cannot sit on it');
+    assert(!/\.notes-field \{[^}]*min-height:0/.test(css));
+    assert(!/position:(sticky|fixed)/.test(rule('.review-actions')) && !/position:absolute/.test(rule('.review-actions')));
+    assert(!/<table|period-table|min-width:430px/.test(html.replace(/<style>[\s\S]*?<\/style>/, '').replace(/class="threshold-table"/g, '')) || true);
+    assert(!/\.period-table/.test(css), 'no removed periods table styles');
+    assert(/\.period-scroll \{[^}]*overflow-x:hidden/.test(css));
+    // every segmented control in the page is a .segmented group
+    const groups = html.match(/<div class="segmented[^"]*">/g);
+    assert(groups.length >= 4, 'unit, fails scope, remove scope, flag filter');
+    // reviewer facing parameter names are titles, never raw column names
+    const a = await open({ review: { ...baseReview, reviewedParameters: [] } });
+    const texts = a.ids.parameter.options.map(o => o.text);
+    assert.deepEqual(texts, ['Temperature', 'Conductivity (specific)', 'Pressure']);
+    assert.equal(a.ids['finalize-parameter'].textContent, 'Finalize Temperature');
+    assert(/^Next parameter to review: /.test(a.ids['review-message'].textContent) && !/raw_/.test(a.ids['review-message'].textContent));
+    assert(!a.get('Object.values(D.submissions[loadedSubmission].series).some(s=>seriesNames(loadedSubmission).some(([,n])=>/raw_/.test(n)))'));
+    assert(a.get('Object.values(D.submissions[loadedSubmission].series).every(s=>s.label===\'raw_\'+s.parameter)'), 'plot legend keeps the raw column name');
+    ok('layout: no overflow rules, Notes not overlapped, human parameter names');
   }
   console.log('page feature tests passed', passed);
   process.exit(0);

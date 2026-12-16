@@ -2,6 +2,7 @@
 import pytest
 
 from proj import logger_review as lr
+from proj.logger_review_lib import series as sr
 from proj.logger_review_lib import store as st
 from test_api import A, B, SID, decide, draft, make, make_app, ready, series_keys, store, raw  # noqa: F401  (fixtures)
 from test_review_limit import limited  # noqa: F401
@@ -33,7 +34,7 @@ def test_rows_carry_what_the_table_needs(store):
     assert one["years"] == [2025] and one["station"] is not None
     assert one["status"] == "not_started" and one["statusLabel"] == "Not started" and one["lastEdited"] is None
     assert one["parameterCount"] == len(one["parameters"]) > 0 and one["finalizedCount"] == 0
-    assert all(p["key"] and p["label"] == "raw_" + p["key"] and p["finalized"] is False for p in one["parameters"])
+    assert all(p["key"] and p["label"] == sr.TITLES[p["key"]] and "raw_" not in p["label"] and p["finalized"] is False for p in one["parameters"])
 
 
 def test_parameters_are_the_raw_columns_with_a_real_reading(store, raw):

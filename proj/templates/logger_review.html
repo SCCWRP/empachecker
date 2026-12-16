@@ -99,8 +99,14 @@
   .plot-title { color:var(--ink); font-size:16px; font-weight:400; line-height:1.4; }
   .plot-title .header-label { font-weight:500; }
   #plot { min-width:0; min-height:0; width:100%; height:100%; }
-  .review { display:flex; flex-direction:column; gap:10px; overflow-y:auto; }
-  .notes-field { flex:1; min-height:0; }
+  .review { display:flex; flex-direction:column; gap:10px; overflow-y:auto; overflow-x:hidden; min-width:0; }
+  /* Children never shrink: a shrinking flex child collapsed the Notes box to zero height while its label and textarea
+     overflowed onto the action buttons below. The panel scrolls instead. */
+  .review > * { flex:none; min-width:0; max-width:100%; }
+  .review .row2 { grid-template-columns:minmax(0,1fr); }
+  .review input,.review select,.review textarea,.review .scope-list { max-width:100%; }
+  .review .notes-field { flex:1 0 auto; min-height:110px; }
+  .review .notes-field textarea { flex:1 1 auto; min-height:72px; }
   .switch-row { flex-direction:row; align-items:center; justify-content:space-between; gap:8px; min-height:32px; color:var(--ink); font-size:1rem; font-weight:400; cursor:pointer; }
   .switch { appearance:none; -webkit-appearance:none; position:relative; flex:none; width:36px; height:20px; margin:0; padding:0; border:0; border-radius:10px; background:#9aa0a6; cursor:pointer; transition:background .15s; }
   .switch::before { content:""; position:absolute; top:2px; left:2px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(60,64,67,.4); transition:transform .15s; }
@@ -123,14 +129,16 @@
   .scope-option input { width:16px; height:16px; flex:none; padding:0; accent-color:var(--blue); }
   .fails-block { display:flex; flex-direction:column; gap:8px; min-width:0; }
   .fails-impact { margin:0; color:var(--ink); font-size:.9375rem; font-weight:500; font-variant-numeric:tabular-nums; }
-  .period-scroll { max-height:min(38vh,320px); overflow:auto; border:1px solid var(--border); border-radius:8px; }
+  .period-scroll { max-height:min(38vh,320px); overflow-x:hidden; overflow-y:auto; border:1px solid var(--border); border-radius:8px; }
   .period-group + .period-group { border-top:1px solid var(--border); }
   .period-group-title { display:block; padding:6px 8px 2px; }
-  .period-table { width:100%; min-width:430px; border-collapse:collapse; font-size:.8125rem; line-height:1.25; }
-  .period-table th { position:sticky; top:0; z-index:1; padding:4px 6px; background:#f1f3f4; color:var(--ink-light); font-weight:500; text-align:left; }
-  .period-table td { padding:4px 6px; vertical-align:middle; border-top:1px solid var(--border); overflow-wrap:anywhere; }
-  .period-table td input { height:28px; padding:2px 6px; font-size:.8125rem; }
-  .period-table td button { min-height:28px; padding:3px 10px; }
+  .period-list li { flex-wrap:wrap; }
+  .removed-items { list-style:none; margin:0; padding:0; }
+  .removed-item { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:8px; row-gap:2px; align-items:start; padding:8px; border-top:1px solid var(--border); font-size:.8125rem; line-height:1.3; }
+  .removed-item .period-when { grid-column:1; min-width:0; color:var(--ink); font-weight:500; overflow-wrap:anywhere; }
+  .removed-item .period-params { grid-column:1; min-width:0; color:var(--ink-light); overflow-wrap:anywhere; }
+  .removed-item .period-restore { grid-column:2; grid-row:1 / span 2; align-self:center; min-height:28px; padding:3px 10px; }
+  .removed-item .period-note { grid-column:1 / -1; min-width:0; height:28px; margin-top:4px; padding:2px 6px; font-size:.8125rem; }
   .dialog-backdrop { position:fixed; inset:0; z-index:60; display:flex; align-items:center; justify-content:center; padding:16px; background:rgba(32,33,36,.5); }
   .dialog { display:flex; flex-direction:column; gap:12px; width:min(460px,100%); max-height:100%; overflow-y:auto; padding:20px; border-radius:12px; background:#fff; box-shadow:0 8px 24px rgba(60,64,67,.35); }
   .dialog p { margin:0; }
@@ -191,9 +199,9 @@
   .finalize-wrap[data-hint]:focus-visible::after { content:attr(data-hint); position:absolute; z-index:10; left:0; right:0; bottom:calc(100% + 6px); padding:8px 10px; border-radius:4px; background:#323232; color:#fff; font-size:.875rem; line-height:1.3; }
   .unit-question { display:flex; flex-direction:column; gap:6px; min-width:0; }
   .unit-question legend { padding:0; }
-  .segmented { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
-  .segment { position:relative; flex-direction:row; align-items:center; justify-content:center; gap:0; }
-  .segment span { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; height:100%; min-width:0; white-space:nowrap; padding:5px 8px; border:1px solid var(--border); background:#fff; color:var(--ink); font-size:.875rem; line-height:1.25; font-weight:500; text-align:center; cursor:pointer; }
+  .segmented { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); box-sizing:border-box; width:100%; min-width:0; max-width:100%; }
+  .segment { position:relative; min-width:0; flex-direction:row; align-items:center; justify-content:center; gap:0; }
+  .segment span { display:flex; align-items:center; justify-content:center; box-sizing:border-box; width:100%; height:100%; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:5px 4px; border:1px solid var(--border); background:#fff; color:var(--ink); font-size:.8125rem; line-height:1.25; font-weight:500; text-align:center; cursor:pointer; }
   .segment:first-child span { border-radius:8px 0 0 8px; }
   .segment:last-child span { border-radius:0 8px 8px 0; margin-left:-1px; }
   .segmented.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
@@ -510,8 +518,8 @@ const isMultiSensor = id => !!(D.submissions[id]&&D.submissions[id].meta&&D.subm
 function seriesNames(id) {
   const sub=D.submissions[id]; if (!sub) return [];
   const entries=Object.entries(sub.series), count={};
-  for (const [,s] of entries) count[s.label]=(count[s.label]||0)+1;
-  return entries.map(([key,s])=>[key,count[s.label]>1?s.label+' ('+s.unit+')':s.label]);
+  for (const [,s] of entries) count[s.title]=(count[s.title]||0)+1;
+  return entries.map(([key,s])=>[key,count[s.title]>1?s.title+' ('+s.unit+')':s.title]);
 }
 function unreviewed(id) {
   const done=new Set(readReview(id).reviewedParameters||[]);
@@ -821,7 +829,7 @@ function handlePlotClick(event) {
   if (!pt) return;
   const series=meta&&meta.flag?seriesById(meta.seriesId):null, stamp=plotStamp(pt.x);
   if (!series||!stamp) { message('point-message','Click a flagged point, a circle or a cross.',true); return; }
-  pointChoice={id:meta.seriesId,parameter:meta.parameter,label:series.label,unit:series.unit,stamp,value:pt.y};
+  pointChoice={id:meta.seriesId,parameter:meta.parameter,label:series.title,unit:series.unit,stamp,value:pt.y};
   message('point-message',''); renderPoint(); draw();
 }
 function addPoint() {
@@ -840,7 +848,7 @@ const el = (tag,props,...kids) => {
 // The parameters of the open submission as [name, label], one per parameter.
 function parameterChoices(id) {
   const seen=new Map(), sub=D.submissions[id];
-  for (const s of Object.values(sub?sub.series:{})) if (!seen.has(s.parameter)) seen.set(s.parameter,s.label);
+  for (const s of Object.values(sub?sub.series:{})) if (!seen.has(s.parameter)) seen.set(s.parameter,s.title);
   return [...seen];
 }
 function scopeText(id,scope) {
@@ -852,7 +860,7 @@ function periodText(id,period) {
   const when=period.start===period.end?stampText(period.start):stampText(period.start)+' to '+stampText(period.end);
   return period.parameters&&period.parameters.length?when+', '+scopeText(id,period.parameters):when;
 }
-// Removed periods as a table in its own scroll area, in two groups: removed for all parameters and removed for
+// Removed periods as compact blocks (no table, no horizontal scroll) in their own scroll area, in two groups: removed for all parameters and removed for
 // selected parameters. Every row holds its own note and its own Restore button.
 function renderRemovedTable(id,review) {
   const entries=review.removedPeriods, box=$('period-list');
@@ -862,19 +870,19 @@ function renderRemovedTable(id,review) {
                 ['Removed for selected parameters',entries.filter(p=>p.parameters&&p.parameters.length)]];
   for (const [title,list] of groups) {
     if (!list.length) continue;
-    const head=el('tr',{},...['Start','End','Parameters','Note','Action'].map(t=>el('th',{scope:'col',text:t}))), rows=el('tbody');
+    const items=el('ul',{class:'removed-items','aria-label':title});
     for (const period of list.slice().sort((a,b)=>a.start<b.start?-1:a.start>b.start?1:a.end<b.end?-1:a.end>b.end?1:0)) {
       const when=periodText(id,{start:period.start,end:period.end});
-      const note=el('input',{type:'text',maxlength:'1000','aria-label':'Note for removal '+when});
+      const note=el('input',{type:'text',class:'period-note',maxlength:'1000',placeholder:'Note','aria-label':'Note for removal '+when});
       note.value=period.note||'';
       note.oninput=()=>{ if (note.value.trim()) period.note=note.value; else delete period.note; scheduleSave(id,NOTES_DELAY); };
-      const restore=el('button',{type:'button',text:'Restore','aria-label':'Restore '+when});
+      const restore=el('button',{type:'button',class:'period-restore',text:'Restore','aria-label':'Restore '+when});
       restore.onclick=()=>{ saveRemoval(r=>{ r.removedPeriods.splice(r.removedPeriods.indexOf(period),1); },period.parameters||null); renderRemoval(); draw(); };
-      rows.appendChild(el('tr',{},el('td',{text:stampText(period.start)}),el('td',{text:stampText(period.end)}),
-        el('td',{text:scopeText(id,period.parameters)}),el('td',{},note),el('td',{},restore)));
+      items.appendChild(el('li',{class:'removed-item'},
+        el('span',{class:'period-when',text:period.start===period.end?stampText(period.start):stampText(period.start)+' \u2013 '+stampText(period.end)}),
+        el('span',{class:'period-params',text:scopeText(id,period.parameters)}),restore,note));
     }
-    const table=el('table',{class:'period-table','aria-label':title},el('thead',{},head),rows);
-    box.appendChild(el('div',{class:'period-group'},el('span',{class:'group-label period-group-title',text:title+' ('+list.length+')'}),table));
+    box.appendChild(el('div',{class:'period-group'},el('span',{class:'group-label period-group-title',text:title+' ('+list.length+')'}),items));
   }
 }
 function renderPeriods(kind) {
@@ -1093,7 +1101,7 @@ function renderUnit() {
   $('unit-yes').checked=yes; $('unit-no').checked=!yes;
   $('unit-field').hidden=!yes;
   const select=$('unit-select'); select.innerHTML='';
-  select.setAttribute('aria-label',series.label+' unit');
+  select.setAttribute('aria-label',series.title+' unit');
   const choices=series.unit_choices&&series.unit_choices.length?series.unit_choices:[series.unit];
   for (const u of choices.includes(chosen)?choices:choices.concat(chosen)) select.add(new Option(u===series.unit?u+' (recorded)':u,u));
   select.value=chosen;
@@ -1129,7 +1137,7 @@ async function requestUnitChange(id,key,saved) {
   try {
     const data=await api('POST','/submissions/'+id+'/unit-change',{seriesKey:key,unit});
     unitRequested[id+'|'+key]=unit;
-    if (data.sent&&loadedSubmission===id) message('app-message','Unit change request sent for '+series.label+'.');
+    if (data.sent&&loadedSubmission===id) message('app-message','Unit change request sent for '+series.title+'.');
   } catch (err) {
     if (loadedSubmission===id) message('app-message',err.message,true);
   }
@@ -1238,7 +1246,7 @@ function openParameterOptions(focus=false) {
   if (focus&&parameterChecks.length) parameterChecks[0].focus();
 }
 function parameterSummary() {
-  const labels=plottedEntries().map(([,s])=>s.label);
+  const labels=plottedEntries().map(([,s])=>s.title);
   $('parameter-toggle').textContent=labels.length===0?'Plot parameters':labels.length<3?labels.join(', '):labels.length+' parameters';
   $('parameter-toggle').setAttribute('aria-label','Plot parameters, '+labels.length+' selected'+(labels.length?': '+labels.join(', '):''));
   $('parameter-toggle').title=labels.join(', ');
