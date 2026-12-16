@@ -30,8 +30,10 @@ def test_write_sql_is_parameterised(sql):
     assert not re.search(r"'[^']*'", sql)  # no quoted literals, values only arrive as bound parameters
 
 
-def test_deletes_are_scoped_to_one_submission():
+def test_deletes_are_scoped_to_one_submission_and_one_reviewer():
     for sql in (store.SQL_DELETE_PERIODS, store.SQL_DELETE_FINAL):
+        assert sql.strip().endswith("WHERE submissionid = :sid AND owner_email = :owner")
+    for sql in (store.SQL_DELETE_PERIODS_UNOWNED, store.SQL_DELETE_FINAL_UNOWNED):   # while owner_email is missing
         assert sql.strip().endswith("WHERE submissionid = :sid")
 
 
@@ -46,7 +48,7 @@ def test_final_insert_columns_are_validated():
 def test_read_sql_never_writes():
     import inspect
     src = inspect.getsource(store.Store)
-    for fn in ("list_submissions", "submission_exists", "sensor_count", "fetch_raw", "fetch_sites", "get_review"):
+    for fn in ("_list_submissions", "submission_exists", "sensor_count", "fetch_raw", "fetch_sites", "_get_review"):
         body = inspect.getsource(getattr(store.Store, fn))
         assert not re.search(r"\b(INSERT|UPDATE|DELETE|DROP|ALTER)\b", body), fn
     assert "engine.connect()" in src
@@ -57,7 +59,7 @@ def test_list_uses_a_loose_index_scan_not_a_full_distinct():
     body = inspect.getsource(store.Store.eligible_submission_ids)
     assert "WITH RECURSIVE" in body and "ORDER BY ids.submissionid DESC" in body
     assert "r.samplecollectiontimestamp >= :min_date" in body
-    listing = inspect.getsource(store.Store.list_submissions)
+    listing = inspect.getsource(store.Store._list_submissions)
     assert "unnest(CAST(:ids AS bigint[]))" in listing
     assert "ORDER BY ids.submissionid DESC" in listing
     assert "SELECT DISTINCT submissionid FROM" not in body and "submit =" not in body and "datatype IN" not in body

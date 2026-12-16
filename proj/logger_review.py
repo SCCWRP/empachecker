@@ -2,7 +2,8 @@
 
 A reviewer opens a logger submission, checks the automatic QC flags, edits thresholds, removes or
 marks periods, and finalizes, asks for another QA, or rejects. Sign-in is an allowlisted email plus
-a shared password whose PBKDF2 hash is LOGGER_REVIEW_PASSWORD_HASH in proj/config/config.json. Review writes touch only sde.tbl_wq_logger_review, sde.tbl_wq_logger_review_period
+a shared password whose PBKDF2 hash is LOGGER_REVIEW_PASSWORD_HASH in proj/config/config.json. Every review, period and final row belongs to the signed-in reviewer (owner_email) and
+every read is limited to it, so reviewers never see each other's work. Review writes touch only sde.tbl_wq_logger_review, sde.tbl_wq_logger_review_period
 and sde.tbl_wq_logger_final, with the _test suffix during the testing phase (store.TEST_SUFFIX). Raw data is never edited.
 
 The page's unit question lets a reviewer request another unit for a series; the choice is only
@@ -328,7 +329,7 @@ def reading_years(first, last):
 
 @logger_review.get("/logger-review/api/submissions")
 def list_submissions():
-    reviewer_or_401()
+    user = reviewer_or_401()
     status = request.args.get("status") or None
     if status is not None and status not in validation.LIST_STATUSES:
         raise ValidationError("status must be one of " + ", ".join(validation.LIST_STATUSES))
@@ -341,7 +342,7 @@ def list_submissions():
         raise ValidationError(f"limit must be 1 to {MAX_PAGE} and offset 0 or more")
     ids = review_ids()
     ids = eligible_ids() if ids is None else sorted(ids, reverse=True)
-    rows, total = store().list_submissions(status, limit, offset, ids)
+    rows, total = store().list_submissions(status, limit, offset, ids, user)
     spans = store().submission_sites([r["submissionid"] for r in rows]) if rows else {}
     items = []
     for r in rows:
@@ -369,7 +370,7 @@ def allowed_units():
 
 @logger_review.get("/logger-review/api/submissions/<sid>")
 def get_submission(sid):
-    reviewer_or_401()
+    user = reviewer_or_401()
     sid = validation.submission_id(sid)
     require_submission(sid)
     rows = load_rows(sid)
@@ -378,16 +379,17 @@ def get_submission(sid):
         data = sr.build_submission(sid, rows, sites, default_thresholds(), unit_options=allowed_units())
     except sr.DataError as e:
         raise ApiError(422, "bad_data", str(e)) from None
-    return jsonify({"submission": data, "review": review_json(store().get_review(sid))})
+    return jsonify({"submission": data, "review": review_json(store().get_review(sid, user))})
 
 
 @logger_review.get("/logger-review/api/submissions/<sid>/related-removals")
 def get_related_removals(sid):
-    """Removal periods saved in other submissions at the same estuary that overlap this submission's readings."""
-    reviewer_or_401()
+    """Removal periods the signed-in reviewer saved in their other submissions at the same estuary that overlap
+    this submission's readings. Other reviewers' removals are never shown."""
+    user = reviewer_or_401()
     sid = validation.submission_id(sid)
     require_submission(sid)
-    return jsonify({"items": store().related_removals(sid)})
+    return jsonify({"items": store().related_removals(sid, user)})
 
 
 @logger_review.put("/logger-review/api/submissions/<sid>/review")
@@ -397,7 +399,7 @@ def put_review(sid):
     review = validation.review_body(request.get_json(silent=True))
     require_submission(sid)
     store().save_draft(sid, review, user)
-    return jsonify({"review": review_json(store().get_review(sid))})
+    return jsonify({"review": review_json(store().get_review(sid, user))})
 
 
 UNIT_EMAIL_DEFAULT = "duyn@sccwrp.org"
@@ -438,7 +440,7 @@ def unit_change_request(sid):
     column = unit_change.unit_column(found.parameter)
     if column not in found.rows[0]:
         raise ValidationError(f"raw_{found.parameter} has no unit column")
-    saved = store().get_review(sid)
+    saved = store().get_review(sid, user)
     thresholds = (saved or {}).get("thresholds") or {}
     if (thresholds.get(key) or {}).get("unit_request_sent") == unit:
         return jsonify({"sent": False, "already": True})
@@ -475,7 +477,7 @@ def post_decision(sid):
     require_submission(sid)
     if store().sensor_count(sid) > 1:
         raise ApiError(409, "multiple_sensors", MULTI_SENSOR_MESSAGE)
-    saved = store().get_review(sid)
+    saved = store().get_review(sid, user)
     review = {k: saved[k] for k in ("notes", "removeFails", "removedPeriods", "keptPeriods", "thresholds")} if saved else \
         {"notes": "", "removeFails": False, "removedPeriods": [], "keptPeriods": [], "thresholds": None}
     reviewed = saved.get("reviewedParameters") if saved else []
@@ -513,7 +515,7 @@ def post_decision(sid):
             raise ApiError(422, "bad_data", str(e)) from None
         final_rows = removal.build_final_rows(raw, gone)
     store().save_decision(sid, review, user, fields, final_rows)
-    return jsonify({"review": review_json(store().get_review(sid)),
+    return jsonify({"review": review_json(store().get_review(sid, user)),
                     "finalRows": len(final_rows) if final_rows is not None else 0})
 
 

@@ -5,14 +5,41 @@ from datetime import datetime
 from proj.logger_review_lib.store import MIN_DATA_DATE, ReviewTablesMissing
 
 
+DEFAULT_REVIEWER = "duyn@sccwrp.org"   # the test client's signed-in reviewer
+
+
+class ByReviewer(dict):
+    """Records keyed by (submission id, reviewer). A plain submission id means DEFAULT_REVIEWER, so tests of one
+    reviewer read and write store.reviews[SID]; tests of several reviewers use store.reviews[(SID, email)]."""
+
+    @staticmethod
+    def _k(key):
+        return key if isinstance(key, tuple) else (key, DEFAULT_REVIEWER)
+
+    def __getitem__(self, key):
+        return super().__getitem__(self._k(key))
+
+    def __setitem__(self, key, value):
+        super().__setitem__(self._k(key), value)
+
+    def __contains__(self, key):
+        return super().__contains__(self._k(key))
+
+    def get(self, key, default=None):
+        return super().get(self._k(key), default)
+
+    def pop(self, key, *default):
+        return super().pop(self._k(key), *default)
+
+
 class FakeStore:
     def __init__(self, tracking, raw, sites=None, missing_tables=False):
         self.tracking = tracking          # list of dicts like the list query returns (without review_status)
         self.raw = raw                    # {sid: [row dicts]}
         self.sites = sites or {}
         self.missing_tables = missing_tables
-        self.reviews = {}                 # sid -> dict in the get_review shape
-        self.final = {}                   # sid -> list of rows
+        self.reviews = ByReviewer()       # sid (default reviewer) or (sid, reviewer) -> dict in the get_review shape
+        self.final = ByReviewer()         # same keys -> list of rows
         self.writes = []                  # log of write calls
         self.thresholds = None            # lookup rows; None = table missing, JSON defaults
 
@@ -27,7 +54,7 @@ class FakeStore:
         return sorted((sid for sid, rows in self.raw.items()
                        if any(str(r["samplecollectiontimestamp"]) >= MIN_DATA_DATE for r in rows)), reverse=True)
 
-    def list_submissions(self, status, limit, offset, ids):
+    def list_submissions(self, status, limit, offset, ids, reviewer=DEFAULT_REVIEWER):
         self._need_tables()
         by_id = {}
         for t in self.tracking:
@@ -35,7 +62,7 @@ class FakeStore:
         rows = []
         for sid in sorted(ids, reverse=True):
             t = by_id.get(sid, {})
-            r = self.reviews.get(sid)
+            r = self.reviews.get((sid, reviewer))
             row = {"submissionid": sid, **{k: v for k, v in t.items() if k != "submissionid"},
                    "review_status": r["status"] if r else "not_reviewed",
                    "reviewer_email": r["reviewerEmail"] if r else None,
@@ -82,7 +109,7 @@ class FakeStore:
     def fetch_sites(self, siteids):
         return {s: self.sites[s] for s in siteids if s in self.sites}
 
-    def related_removals(self, sid):
+    def related_removals(self, sid, reviewer=DEFAULT_REVIEWER):
         """Same rules as SQL_RELATED_REMOVALS, in memory."""
         rows = self.raw.get(sid, [])
         if not rows:
@@ -97,7 +124,9 @@ class FakeStore:
         stamps = [str(r["samplecollectiontimestamp"]).replace(" ", "T") for r in rows]
         lo, hi = min(stamps), max(stamps)
         out = []
-        for other, rv in self.reviews.items():
+        for (other, owner), rv in self.reviews.items():
+            if owner != reviewer:
+                continue
             first = next((r for r in self.raw.get(other, []) if r.get("siteid") == site), None)
             if other == sid or first is None:
                 continue
@@ -107,14 +136,14 @@ class FakeStore:
                                 "start": p["start"], "end": p["end"], "status": rv["status"], "reviewer": rv.get("reviewerEmail")})
         return sorted(out, key=lambda i: (i["start"], i["end"], i["submissionId"]))
 
-    def get_review(self, sid):
+    def get_review(self, sid, reviewer=DEFAULT_REVIEWER):
         self._need_tables()
-        r = self.reviews.get(sid)
+        r = self.reviews.get((sid, reviewer))
         return copy.deepcopy(r) if r else None
 
     def _write_review(self, sid, review, user, fields):
         stamp = lambda v: v.isoformat() if isinstance(v, datetime) else v
-        self.reviews[sid] = {
+        self.reviews[(sid, user)] = {
             "status": fields["status"], "notes": review["notes"], "removeFails": review["removeFails"],
             "thresholds": copy.deepcopy(review["thresholds"]),
             "reviewedParameters": list(review.get("reviewedParameters") or []),
@@ -127,15 +156,15 @@ class FakeStore:
         self._need_tables()
         self.writes.append(("draft", sid))
         self._write_review(sid, review, user, {"status": "draft"})
-        self.final.pop(sid, None)
+        self.final.pop((sid, user), None)
 
     def save_decision(self, sid, review, user, fields, final_rows=None):
         self._need_tables()
         self.writes.append(("decision", sid, fields["status"]))
         self._write_review(sid, review, user, fields)
-        self.final.pop(sid, None)
+        self.final.pop((sid, user), None)
         if final_rows:
-            self.final[sid] = copy.deepcopy(final_rows)
+            self.final[(sid, user)] = copy.deepcopy(final_rows)
 
 
 def tracking_row(sid, ts, datatype="logger_raw"):

@@ -328,7 +328,7 @@ def test_reject_and_needs_qa_remove_final_rows(store):
     assert SID not in store.final
 
 
-def test_needs_another_qa_then_second_reviewer(store):
+def test_needs_another_qa_is_the_reviewers_own_and_another_reviewer_starts_fresh(store):
     first = make(store, who=A)
     ready(first)
     r = decide(first, "needs_another_qa")
@@ -336,30 +336,27 @@ def test_needs_another_qa_then_second_reviewer(store):
     assert SID not in store.final
     same = decide(make(store, who=A), "finalized")
     assert same.status_code == 409 and same.get_json()["error"]["code"] == "same_reviewer"
-    assert store.reviews[SID]["status"] == "needs_another_qa" and SID not in store.final
-    ok = decide(make(store, who=B), "finalized")
+    # B has a record of their own: nothing of A's review is visible, so B must review every parameter first
+    other = make(store, who=B)
+    assert other.get(f"/logger-review/api/submissions/{SID}").get_json()["review"]["exists"] is False
+    refused = decide(other, "finalized")
+    assert refused.status_code == 409 and refused.get_json()["error"]["code"] == "parameters_not_reviewed"
+    ready(other)
+    ok = decide(other, "finalized")
     assert ok.status_code == 200
     rv = ok.get_json()["review"]
-    assert rv["status"] == "finalized" and rv["reviewerEmail"] == A and rv["secondReviewerEmail"] == B
-    assert rv["secondReviewedDate"] and len(store.final[SID]) == 360
+    assert rv["status"] == "finalized" and rv["reviewerEmail"] == B and rv["secondReviewerEmail"] is None
+    assert len(store.final[(SID, B)]) == 360 and SID not in store.final
+    assert store.reviews[SID]["status"] == "needs_another_qa"            # A's record is untouched
 
 
-def test_second_reviewer_may_also_reject_or_ask_again(store):
-    a = make(store, who=A)
-    ready(a)
-    decide(a, "needs_another_qa")
-    c = make(store, who=B)
-    ready(c, notes="problem")  # an edit returns it to draft
-    assert store.reviews[SID]["status"] == "draft"
-    assert decide(c, "finalized").get_json()["review"]["secondReviewerEmail"] is None
-
-
-def test_edit_after_finalize_by_anyone_returns_to_draft(store):
+def test_edit_by_another_reviewer_never_touches_a_finalized_review(store):
     c = make(store)
     ready(c)
     decide(c, "finalized")
     make(store, who=B).put(f"/logger-review/api/submissions/{SID}/review", json=draft())
-    assert store.reviews[SID]["status"] == "draft" and SID not in store.final
+    assert store.reviews[SID]["status"] == "finalized" and len(store.final[SID]) == 360
+    assert store.reviews[(SID, B)]["status"] == "draft" and (SID, B) not in store.final
 
 
 def test_transactions_are_all_or_nothing_in_the_fake_contract(store):
