@@ -158,6 +158,9 @@
   .segment span { display:block; width:100%; padding:5px 8px; border:1px solid var(--border); background:#fff; color:var(--ink); font-size:.875rem; line-height:1.25; font-weight:500; text-align:center; cursor:pointer; }
   .segment:first-child span { border-radius:8px 0 0 8px; }
   .segment:last-child span { border-radius:0 8px 8px 0; margin-left:-1px; }
+  .segmented.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .segmented.three .segment:not(:first-child) span { margin-left:-1px; border-radius:0; }
+  .segmented.three .segment:last-child span { border-radius:0 8px 8px 0; }
   .segment input:checked + span { background:#e8f0fe; border-color:var(--blue); color:var(--blue); position:relative; z-index:1; }
   .segment input:focus-visible + span { outline:3px solid var(--blue); outline-offset:2px; }
   .message { margin:0; border-radius:8px; padding:8px; background:#e8f0fe; font-size:.875rem; line-height:1.35; overflow-wrap:anywhere; }
@@ -212,7 +215,7 @@
     <ul>
       <li>Choose an estuary, a year and a Submission ID, then pick the parameter to review in the Parameter dropdown. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click the button above Finalize whole submission in the Review Panel when you finish the parameter; it is named after the parameter under review, for example Finalize Depth, and it finalizes only that parameter. The button then reads Reopen Depth, which makes that parameter yellow again so you can change it and finalize it again. To reopen a different parameter, select it in the Parameter dropdown first. Reopening works at any time, also after the whole submission was finalized, and it only affects that parameter.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
-      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
+      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed. Under the Parameter dropdown, Flags shown on the plot narrows the markers to All flags, Failed only or Suspect only, which also only changes the display.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. In the same form, choose All parameters, or Chosen parameters and tick the ones to remove, when only some probes were affected (a fouled DO probe removes only DO, a sensor out of the water removes all). Removed periods are listed in a table below, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. To mark a single flagged point as good instead of a range, click Mark a point as good, click the circle or cross on the plot (the test markers are shown while you choose), then click Mark this point as good: that one reading is kept for that parameter only, and Restore in the Marked as good list undoes it. Only one of these forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
@@ -233,6 +236,14 @@
       <div id="submission-field" class="selector-label"><span id="submission-dd-label">Submission ID</span><div id="submission" class="dd"></div></div>
       <div id="parameter-field" class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
+      <fieldset id="flag-filter" class="scope" hidden>
+        <legend class="group-label">Flags shown on the plot</legend>
+        <div class="segmented three">
+          <label class="segment"><input id="flag-all" class="sr-only" type="radio" name="flag-view" value="all" checked><span>All flags</span></label>
+          <label class="segment"><input id="flag-fail" class="sr-only" type="radio" name="flag-view" value="fail"><span>Failed only</span></label>
+          <label class="segment"><input id="flag-suspect" class="sr-only" type="radio" name="flag-view" value="suspect"><span>Suspect only</span></label>
+        </div>
+      </fieldset>
       <div id="test-picker" class="test-picker" hidden>
         <div id="threshold-wrap" class="threshold-wrap" hidden>
           <div id="threshold-panel" class="threshold-panel"></div>
@@ -373,6 +384,9 @@ let parameterChecks=[];
 // Tests shown on the plot for the parameter under review. Display only, reset when the parameter changes.
 const TEST_COLORS={range:'#7b3fbf',spike:'#e08a00',roc:'#c4161c',flatline:'#1b8a5a'};
 let shownTests={};
+// Which flag markers the plot draws: all of them, only failed ones or only suspect ones. Display only, like the test toggles.
+let flagView='all';
+const showsSeverity = severity => flagView==='all'||flagView===severity;
 const resetTests=()=>{shownTests={range:false,spike:false,roc:false,flatline:false};};
 resetTests();
 const unitAsk={};
@@ -948,7 +962,7 @@ function renderReviewed() {
 }
 function renderTestToggles() {
   const box=$('test-toggles'), key=reviewedKey();
-  box.hidden=!key; box.replaceChildren();
+  box.hidden=!key; box.replaceChildren(); $('flag-filter').hidden=!key;
   if (!key) return;
   for (const [test,name] of Object.entries(TESTS)) {
     const label=document.createElement('label'); label.className='test-toggle';
@@ -1221,7 +1235,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list','fails-scope-list','remove-scope-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1415,8 +1429,9 @@ function plotSpec(entries) {
     for (const [test,label] of Object.entries(TESTS)) {
       const color=TEST_COLORS[test],shown=testsEnabled(id)&&shownTests[test];
       for (const [code,severity,symbol,size] of [[3,'suspect','circle',7],[4,'fail','x',9]]) {
+        const seen=shown&&showsSeverity(severity);
         const indices=Array.from(flags[test],(_,i)=>i).filter(i=>flags[test][i]===code&&(!removed[i]||(choosingPoint&&!byPeriod[i]))&&!kept[i]);
-        traces.push({...common,meta:{...common.meta,flag:true},showlegend:id===legendId&&shownTests[test],visible:shown,x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
+        traces.push({...common,meta:{...common.meta,flag:true},showlegend:id===legendId&&shownTests[test]&&showsSeverity(severity),visible:seen,x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
           marker:{color,size,symbol,opacity:code===3?.75:1},selected:{marker:{opacity:code===3?.75:1}},unselected:{marker:{opacity:code===3?.75:1}},text:indices.map(i=>texts[i]),hovertemplate:hover});
       }
     }
@@ -1548,6 +1563,7 @@ for (const kind of Object.keys(PERIODS)) {
   $(pre+'-add').onclick=()=>addPeriod(kind);
   $(pre+'-pick').onclick=()=>setPick(activePick()===kind?null:kind);
 }
+for (const [id,view] of [['flag-all','all'],['flag-fail','fail'],['flag-suspect','suspect']]) $(id).onchange=()=>{ if ($(id).checked) { flagView=view; draw(); } };
 $('point-open').onclick=openPointForm;
 $('point-add').onclick=addPoint;
 $('point-cancel').onclick=()=>hidePointForm();
@@ -1572,6 +1588,7 @@ const TOUR_STEPS=[
   {id:'submission-field',area:'controls',title:'Pick a submission',text:'Submission ID opens one logger submission. Its readings are plotted in the middle.'},
   {id:'parameter-field',area:'controls',title:'Parameter under review',text:'Pick the parameter to review. The QC tests, thresholds and unit question follow this parameter.'},
   {id:'test-toggles',area:'controls',title:'QC tests on the plot',text:'Range, Spike, Rate of change and Flatline. Circles are suspect readings and crosses are failed readings, colored by test. These toggles only show or hide the markers. They never change the limits or what is removed.'},
+  {id:'flag-filter',area:'controls',title:'Failed or suspect flags',text:'Show All flags, only the failed ones, or only the suspect ones. This only changes what the plot shows.'},
   {id:'threshold-wrap',area:'controls',title:'Thresholds',text:'Edit any suspect or fail limit and the plot updates right away. Reset thresholds goes back to the defaults.'},
   {id:'plot-card',area:'plot',title:'The plot',text:'Drag to zoom and double-click to reset. Hover a point to see its time, value and flags.'},
   {id:'parameter-picker',area:'plot',title:'Plot parameters',text:'Add other parameters from this submission to compare them on the same time axis. Only the parameter under review is tested.'},

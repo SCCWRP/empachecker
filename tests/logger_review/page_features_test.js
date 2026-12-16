@@ -278,6 +278,34 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.equal(json(lastPut(a).keptPeriods).length, 1); assert.equal(puts(a).length, n + 1);
     ok('Mark a point as good: choose a flagged point, one reading for one parameter, restore, reopen only that parameter');
   }
+  // ---- feature 5: failed-only and suspect-only view
+  {
+    const a = await open();
+    // tight spike and range limits so there are plenty of suspect and failed markers
+    a.get(`thresholdsFor(reviewedKey()).range={fail_min:null,suspect_min:null,suspect_max:25,fail_max:30}; thresholdsFor(reviewedKey()).spike={suspect:0.01,fail:0.5}; draw();`);
+    assert.equal(a.ids['flag-filter'].hidden, false); assert.equal(a.get('flagView'), 'all');
+    for (const t of Object.keys(a.get('TESTS'))) { a.get(`shownTests.${t}=true`); }
+    const markers = () => a.get('plotSpec(plottedEntries()).traces.filter(t=>t.meta.flag).map(t=>({name:t.name,visible:t.visible,legend:t.showlegend,n:t.x.length}))');
+    const all = markers();
+    assert(all.length === 8 && all.every(t => t.visible && t.legend), 'all flags: every test, both severities');
+    assert(all.some(t => /suspect$/.test(t.name) && t.n > 0) && all.some(t => /fail$/.test(t.name) && t.n > 0), 'the data has both suspect and failed readings');
+    a.ids['flag-fail'].checked = true; a.ids['flag-fail'].onchange();
+    assert(markers().every(t => t.visible === /fail$/.test(t.name) && t.legend === /fail$/.test(t.name)), 'failed only');
+    a.ids['flag-suspect'].checked = true; a.ids['flag-suspect'].onchange();
+    assert(markers().every(t => t.visible === /suspect$/.test(t.name) && t.legend === /suspect$/.test(t.name)), 'suspect only');
+    // a hidden test stays hidden whatever the view
+    a.get('shownTests.range=false');
+    assert(markers().filter(t => /^Range/.test(t.name)).every(t => !t.visible));
+    a.ids['flag-all'].checked = true; a.ids['flag-all'].onchange();
+    assert(markers().filter(t => !/^Range/.test(t.name)).every(t => t.visible));
+    // display only: nothing is saved and the removal and the impact do not change
+    const n = puts(a).length, impact = a.get('failImpact().fails');
+    a.ids['flag-fail'].checked = true; a.ids['flag-fail'].onchange(); await sleep(30);
+    assert.equal(puts(a).length, n); assert.equal(a.get('failImpact().fails'), impact);
+    a.ids.parameter.value = KEYS[1]; a.ids.parameter.onchange();
+    assert.equal(a.get('flagView'), 'fail', 'the choice stays when the parameter changes');
+    ok('flag view filter: All flags, Failed only, Suspect only change only the markers');
+  }
   console.log('page feature tests passed', passed);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });
