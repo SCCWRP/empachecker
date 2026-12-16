@@ -220,6 +220,64 @@ const ok = name => { passed++; console.log('ok', name); };
     assert.equal(empty.ids['fails-impact'].hidden, true);
     ok('no impact line before a submission is open');
   }
+  // ---- feature 1: mark one flagged point as good
+  {
+    const a = await open();
+    // every reading fails the range test so every reading is a flagged point
+    a.get(`for (const k of Object.keys(currentSubmission().series)) thresholdsFor(k).range={fail_min:null,suspect_min:null,suspect_max:null,fail_max:-100000}; draw();`);
+    assert.equal(a.ids['point-form'].hidden, true); assert.equal(a.ids['point-add'].disabled, true);
+    assert.deepEqual(a.get('shownTests'), { range: false, spike: false, roc: false, flatline: false });
+    a.ids['point-open'].onclick();
+    assert.equal(a.ids['point-form'].hidden, false); assert.equal(a.ids['point-open'].hidden, true);
+    assert(Object.values(a.get('shownTests')).every(Boolean), 'the test markers are shown so there is something to click');
+    assert.equal(a.ids['plot-instruction-text'].textContent, 'Click a flagged point, a circle or a cross, to choose it. Double-click to reset zoom.');
+    assert.equal(a.ids['point-chosen'].hidden, true);
+    const clickEvent = (parameter, flag = true) => a.get(`(() => { const t = plotSpec(plottedEntries()).traces.find(t => t.meta.parameter === '${parameter}' && !!t.meta.flag === ${flag} && t.x.length); return { points: [{ data: t, x: t.x[3], y: t.y[3], pointIndex: 3 }] }; })()`);
+    // a click on the plain line is not a flagged point
+    a.get('handlePlotClick')(clickEvent(PARAMS[0], false));
+    assert.equal(a.ids['point-message'].textContent, 'Click a flagged point, a circle or a cross.'); assert.equal(a.ids['point-add'].disabled, true);
+    // a click on a flagged point chooses it and previews its time
+    const ev = clickEvent(PARAMS[0]);
+    a.get('handlePlotClick')(ev);
+    const stamp = ev.points[0].x;
+    assert.equal(a.ids['point-message'].hidden, true); assert.equal(a.ids['point-add'].disabled, false); assert.equal(a.ids['point-chosen'].hidden, false);
+    assert.equal(a.ids['point-chosen'].textContent, `raw_h2otemp, ${a.get(`stampText('${stamp}')`)}, ${ev.points[0].y} deg C`);
+    assert.equal(a.get('periodPreview()').filter(x => x.type === 'line').length, 1);
+    // Mark this point as good: one reading, one parameter
+    a.ids['remove-fails'].checked = true; a.ids['remove-fails'].onchange(); await sleep(30);
+    const before = PARAMS.map(p => removedCount(a, p));
+    a.ids['point-open'].onclick(); a.get('handlePlotClick')(ev); a.get('draw()');
+    const flaggedHere = a.get(`plotSpec(plottedEntries()).traces.filter(t=>t.meta.parameter==='${PARAMS[0]}'&&t.meta.flag).reduce((n,t)=>n+t.x.filter(x=>x==='${stamp}').length,0)`);
+    assert(flaggedHere > 0);
+    a.ids['point-add'].onclick(); await sleep(30);
+    assert.deepEqual(json(lastPut(a).keptPeriods), [{ start: stamp, end: stamp, parameters: [PARAMS[0]] }]);
+    assert.equal(a.ids['point-form'].hidden, true); assert.equal(a.ids['point-open'].hidden, false);
+    const after = PARAMS.map(p => removedCount(a, p));
+    assert.equal(after[0], before[0] - 1, 'that reading of that parameter is kept'); assert.equal(after[1], before[1]); assert.equal(after[2], before[2]);
+    assert.equal(a.get(`plotSpec(plottedEntries()).traces.filter(t=>t.meta.parameter==='${PARAMS[0]}'&&t.meta.flag).reduce((n,t)=>n+t.x.filter(x=>x==='${stamp}').length,0)`), 0, 'its marker is gone');
+    assert.equal(a.ids['kept-block'].hidden, false);
+    assert.equal(a.ids['keep-list'].children[0].children[0].textContent, `${a.get(`stampText('${stamp}')`)}, raw_h2otemp`);
+    // only that parameter reopened (all were reopened by the failing points switch first, so finalize them again)
+    a.get(`readReview(loadedSubmission).reviewedParameters = ${JSON.stringify(KEYS)}`);
+    a.get(`selectParameter(${JSON.stringify(KEYS[2])})`); a.ids['point-open'].onclick(); a.get('handlePlotClick')(clickEvent(PARAMS[2])); a.ids['point-add'].onclick(); await sleep(30);
+    assert.deepEqual(lastPut(a).reviewedParameters, KEYS.filter((k, i) => i !== 2));
+    a.get(`selectParameter(${JSON.stringify(KEYS[0])})`);
+    // the same point twice is refused
+    a.ids['point-open'].onclick(); a.get('handlePlotClick')(ev); a.ids['point-add'].onclick();
+    assert.equal(a.ids['point-message'].textContent, 'That point is already marked as good.'); assert.equal(a.ids['point-form'].hidden, false);
+    a.ids['point-cancel'].onclick();
+    assert.equal(a.ids['point-form'].hidden, true); assert.equal(a.ids['point-chosen'].hidden, true);
+    // clicks with the form closed do nothing; opening a period form closes the point form
+    const n = puts(a).length; a.get('handlePlotClick')(ev); assert.equal(a.ids['point-chosen'].hidden, true);
+    a.ids['point-open'].onclick(); a.ids['remove-open'].onclick(); assert.equal(a.ids['point-form'].hidden, true); assert.equal(a.ids['remove-form'].hidden, false);
+    a.ids['point-open'].onclick(); assert.equal(a.ids['remove-form'].hidden, true);
+    a.ids['point-cancel'].onclick();
+    // Restore undoes it
+    const restore = a.get("collectControls($('keep-list'),[]).filter(c=>c.tagName==='BUTTON')");
+    restore[0].onclick(); await sleep(30);
+    assert.equal(json(lastPut(a).keptPeriods).length, 1); assert.equal(puts(a).length, n + 1);
+    ok('Mark a point as good: choose a flagged point, one reading for one parameter, restore, reopen only that parameter');
+  }
   console.log('page feature tests passed', passed);
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

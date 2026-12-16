@@ -282,3 +282,18 @@ def test_api_reports_the_scope_columns_are_missing(store):
     review = c.put(URL + "/review", json=draft()).get_json()["review"]
     assert review["periodScopeSupported"] is False
     assert c.get(URL).get_json()["review"]["periodScopeSupported"] is False
+
+
+# ---- one flagged point marked good: a one-reading good period for one parameter
+
+def test_one_point_marked_good_for_one_parameter_survives_finalization(store, raw):
+    c = make(store)
+    tight = {k: {"range": {"fail_min": None, "suspect_min": None, "suspect_max": None, "fail_max": -100000.0}} for k in series_keys(c)}
+    stamp = sorted(r["samplecollectiontimestamp"] for r in raw[SID])[7]
+    ready(c, removeFails=True, thresholds=tight, keptPeriods=[{"start": stamp, "end": stamp, "parameters": ["h2otemp"]}])
+    assert decide(c, "finalized").status_code == 200
+    assert nulls(store) == {"h2otemp": 359, "specific_conductivity": 360, "pressure": 360}
+    kept = next(r for r in store.final[(SID, A)] if r["samplecollectiontimestamp"] == stamp)
+    assert kept["raw_h2otemp"] is not None and kept["raw_pressure"] is None
+    saved = c.get(URL).get_json()["review"]["keptPeriods"]
+    assert saved == [{"start": stamp, "end": stamp, "parameters": ["h2otemp"]}]

@@ -215,7 +215,7 @@
       <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
-      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. In the same form, choose All parameters, or Chosen parameters and tick the ones to remove, when only some probes were affected (a fouled DO probe removes only DO, a sensor out of the water removes all). Removed periods are listed in a table below, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. Only one of the two forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
+      <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove this period, or Cancel to close without removing. In the same form, choose All parameters, or Chosen parameters and tick the ones to remove, when only some probes were affected (a fouled DO probe removes only DO, a sensor out of the water removes all). Removed periods are listed in a table below, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark this period as good. To mark a single flagged point as good instead of a range, click Mark a point as good, click the circle or cross on the plot (the test markers are shown while you choose), then click Mark this point as good: that one reading is kept for that parameter only, and Restore in the Marked as good list undoes it. Only one of these forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Select period on plot in the open form, then drag across the plot: the start and end fill in from the first and last reading inside the dragged span, and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms.</li>
       <li>Remove failing points removes every reading that fails a QC test. Under All parameters or Chosen parameters, a line such as 412 points, 0.8% of 51,230 shows how many failed readings it removes and their share of all the readings of the parameters it covers, even while it is off, so you can judge it before turning it on. Readings already inside a removed or good period are not counted again.</li>
       <li>Removed from other submissions lists periods you already removed in your other submissions at the same estuary that overlap these readings. Click Remove here too, then Confirm to remove the period here as well (clipped to this submission's readings), or Cancel. The plot shows the period while you confirm.</li>
       <li>Review notes, periods, thresholds and status are saved for each submission as you work. Finalize whole submission, below the parameter button, is available once every parameter is finalized (hover over it to see what is left) and writes the submission to the final data table.</li>
@@ -319,6 +319,15 @@
             <button id="keep-cancel" type="button">Cancel</button>
           </div>
           <p id="keep-message" class="message error" role="alert" hidden></p>
+        </div>
+        <button id="point-open" type="button">Mark a point as good</button>
+        <div id="point-form" class="period-fields" hidden>
+          <p id="point-chosen" class="message" role="status" hidden></p>
+          <div class="period-buttons">
+            <button id="point-add" type="button" disabled>Mark this point as good</button>
+            <button id="point-cancel" type="button">Cancel</button>
+          </div>
+          <p id="point-message" class="message error" role="alert" hidden></p>
         </div>
       </div>
       <div id="related-block" class="period-list-block" hidden>
@@ -607,6 +616,10 @@ function periodPreview() {
     if (pts[0]&&pts[1]) out.push({type:'rect',xref:'x',yref:'paper',x0:pts[0],x1:pts[1],y0:0,y1:1,fillcolor:cfg.fill,line:{width:0},layer:'below'});
     for (const at of pts) if (at) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:cfg.line,width:2,dash:'dash'}});
   }
+  if (pointFormOpen()&&pointChoice) {
+    const at=pointChoice.stamp, cfg=PERIODS.keep;
+    if (at>=fullStamp(r.min)&&at<=fullStamp(r.max)) out.push({type:'line',xref:'x',yref:'paper',x0:at,x1:at,y0:0,y1:1,line:{color:cfg.line,width:2,dash:'dash'}});
+  }
   const ask=relatedAsk&&relatedAsk.id===$('submission').value?relatedPeriod(relatedAsk.item):null;
   if (ask) {
     const cfg=PERIODS.remove;
@@ -628,6 +641,7 @@ function openPeriodForm(kind) {
   if (!loadedSubmission) return;
   const r=periodRange(); if (!r) return;
   for (const other of Object.keys(PERIODS)) if (other!==kind) hidePeriodForm(other,false);
+  hidePointForm(false);
   const pre=PERIODS[kind].pre;
   setPeriodRange(); message(pre+'-message','');
   if (kind==='remove') resetRemoveScope();
@@ -696,6 +710,43 @@ function handlePlotDoubleClick() {
     for(const [axis,range] of Object.entries(plotDefaults))if(range)update[axis+'.range']=range.slice();
     return plotDiv?Plotly.relayout(plotDiv,update):undefined;
   });
+}
+// ---- mark one flagged point as good: a good period of one reading (start == end) for that point's parameter only
+let pointChoice=null;
+const pointFormOpen = () => !$('point-form').hidden;
+function renderPoint() {
+  const box=$('point-chosen'), c=pointChoice;
+  box.hidden=!c; box.textContent=c?c.label+', '+stampText(c.stamp)+', '+c.value+' '+c.unit:'';
+  $('point-add').disabled=!c||loading;
+}
+function openPointForm() {
+  if (!loadedSubmission||!periodRange()) return;
+  for (const kind of Object.keys(PERIODS)) hidePeriodForm(kind,false);
+  pointChoice=null; message('point-message','');
+  // the flagged points can only be clicked while their markers are shown
+  if (!Object.values(shownTests).some(Boolean)) { for (const t of Object.keys(TESTS)) shownTests[t]=true; renderTestToggles(); }
+  $('point-form').hidden=false; $('point-open').hidden=true; renderPoint(); draw();
+}
+function hidePointForm(redraw=true) {
+  const was=pointFormOpen();
+  $('point-form').hidden=true; $('point-open').hidden=false; pointChoice=null; message('point-message',''); renderPoint();
+  if (was&&redraw) draw();
+}
+function handlePlotClick(event) {
+  if (!pointFormOpen()||loading) return;
+  const pt=event&&event.points&&event.points[0], meta=pt&&pt.data&&pt.data.meta;
+  if (!pt) return;
+  const series=meta&&meta.flag?seriesById(meta.seriesId):null, stamp=plotStamp(pt.x);
+  if (!series||!stamp) { message('point-message','Click a flagged point, a circle or a cross.',true); return; }
+  pointChoice={id:meta.seriesId,parameter:meta.parameter,label:series.label,unit:series.unit,stamp,value:pt.y};
+  message('point-message',''); renderPoint(); draw();
+}
+function addPoint() {
+  const c=pointChoice; if (!c||!loadedSubmission||loading) return;
+  const same=p=>p.start===c.stamp&&p.end===c.stamp&&p.parameters&&p.parameters.length===1&&p.parameters[0]===c.parameter;
+  if (readReview(loadedSubmission).keptPeriods.some(same)) { message('point-message','That point is already marked as good.',true); return; }
+  saveRemoval(r=>{r.keptPeriods.push({start:c.stamp,end:c.stamp,parameters:[c.parameter]});},[c.parameter]);
+  hidePointForm(false); renderRemoval(); draw();
 }
 const el = (tag,props,...kids) => {
   const node=document.createElement(tag);
@@ -1125,6 +1176,7 @@ function renderHeader() { $('plot-title').replaceChildren(...titleNodes(currentS
 function showSubmission() {
   message('app-message',''); message('review-message','');closeParameterOptions();
   setPeriodRange(); for (const kind of Object.keys(PERIODS)) hidePeriodForm(kind);
+  hidePointForm(false);
   const id=$('submission').value;
   relatedAsk=null;
   loadedSubmission=D.submissions[id]?id:null;
@@ -1169,7 +1221,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['site','year','submission','parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-pick','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-pick','keep-add','keep-cancel','point-open','point-add','point-cancel','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list','fails-scope-list','remove-scope-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1314,6 +1366,8 @@ function plotSpec(entries) {
   };
   if (activePick()) {layout.dragmode='select';layout.selectdirection='h';layout.selections=[];layout.selectionrevision=selectionRev;}
   const traces=[];
+  // While a point is being chosen, failed readings that only the Remove failing points switch removed stay clickable.
+  const choosingPoint=pointFormOpen();
   const legendId=(entries.find(([id])=>testsEnabled(id))||[])[0];
   const zones=[...new Set(entries.flatMap(([,s])=>s.zones))];
   const timeTitle=zones.length===1?'Logger time ('+zones[0]+')':'Logger local time';
@@ -1330,10 +1384,11 @@ function plotSpec(entries) {
     const keptHere=forParam(review.keptPeriods,s.parameter), removedHere=forParam(review.removedPeriods,s.parameter);
     const failsHere=review.removeFails&&appliesTo(review.removeFailsParameters,s.parameter);
     const kept=s.timestamps.map(t=>inside(keptHere,t));
-    const removed=Array.from(s.timestamps,(t,i)=>inside(removedHere,t)||(failsHere&&flags.any[i]===4&&!kept[i]));
+    const byPeriod=s.timestamps.map(t=>inside(removedHere,t));
+    const removed=Array.from(s.timestamps,(t,i)=>byPeriod[i]||(failsHere&&flags.any[i]===4&&!kept[i]));
     const values={};
     s.timestamps.forEach((t,i)=>{if(!removed[i]&&s.x[i]!==null&&s.x[i]!==undefined)values[t]=s.x[i];});
-    return {flags,kept,removed,values};
+    return {flags,kept,removed,byPeriod,values};
   });
   const hoverText=(t,zone)=>[stampText(t)+(zone?' '+zone:'')].concat(entries.flatMap(([eid,e],k)=>
     Object.prototype.hasOwnProperty.call(computed[k].values,t)?[e.label+': '+computed[k].values[t]+' '+e.unit]:[])).join('<br>');
@@ -1352,7 +1407,7 @@ function plotSpec(entries) {
       defaults['yaxis'+suffix]=[lo-pad,hi+pad];
       layout['yaxis'+suffix].range=defaults['yaxis'+suffix].slice();layout['yaxis'+suffix].autorange=false;
     }
-    const {flags,kept,removed}=computed[row];
+    const {flags,kept,removed,byPeriod}=computed[row];
     const texts=s.timestamps.map((t,i)=>hoverText(t,s.zones[i]));
     const hover='%{text}<extra></extra>';
     const common={xaxis:'x',yaxis:yAxis,showlegend:row===0,meta:{parameter:s.parameter,seriesId:id}};
@@ -1360,8 +1415,8 @@ function plotSpec(entries) {
     for (const [test,label] of Object.entries(TESTS)) {
       const color=TEST_COLORS[test],shown=testsEnabled(id)&&shownTests[test];
       for (const [code,severity,symbol,size] of [[3,'suspect','circle',7],[4,'fail','x',9]]) {
-        const indices=Array.from(flags[test],(_,i)=>i).filter(i=>flags[test][i]===code&&!removed[i]&&!kept[i]);
-        traces.push({...common,showlegend:id===legendId&&shownTests[test],visible:shown,x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
+        const indices=Array.from(flags[test],(_,i)=>i).filter(i=>flags[test][i]===code&&(!removed[i]||(choosingPoint&&!byPeriod[i]))&&!kept[i]);
+        traces.push({...common,meta:{...common.meta,flag:true},showlegend:id===legendId&&shownTests[test],visible:shown,x:indices.map(i=>s.timestamps[i]),y:indices.map(i=>s.x[i]),mode:'markers',cliponaxis:false,name:label+' '+severity,legendgroup:test+'-'+severity,legendrank:100+Object.keys(TESTS).indexOf(test)*2+(code===4?1:0),uid:id+'|'+test+'|'+code,
           marker:{color,size,symbol,opacity:code===3?.75:1},selected:{marker:{opacity:code===3?.75:1}},unselected:{marker:{opacity:code===3?.75:1}},text:indices.map(i=>texts[i]),hovertemplate:hover});
       }
     }
@@ -1405,7 +1460,7 @@ function renderPlot() {
   $('plot').appendChild(child);
   plotDiv=child;
   return Promise.resolve(Plotly.newPlot(child,traces,layout,PLOT_CONFIG)).then(()=>{
-    if (typeof child.on==='function') {child.on('plotly_doubleclick',handlePlotDoubleClick);child.on('plotly_selected',handlePlotSelected);}
+    if (typeof child.on==='function') {child.on('plotly_doubleclick',handlePlotDoubleClick);child.on('plotly_selected',handlePlotSelected);child.on('plotly_click',handlePlotClick);}
     lastSig=sig;lastSub=sub;
   });
 }
@@ -1447,7 +1502,7 @@ function draw() {
   const n=plottedEntries().length;
   $('plot').hidden=!n;$('plot-empty').hidden=!!n;$('plot-instruction').hidden=!n;
   const pk=activePick();
-  $('plot-instruction-text').textContent=pk?'Drag across the plot to fill in '+(pk==='remove'?'Start cutting and End cutting':'Start good and End good')+'. Double-click to reset zoom.':'Click and drag to zoom. Double-click to reset zoom.';
+  $('plot-instruction-text').textContent=pointFormOpen()?'Click a flagged point, a circle or a cross, to choose it. Double-click to reset zoom.':pk?'Drag across the plot to fill in '+(pk==='remove'?'Start cutting and End cutting':'Start good and End good')+'. Double-click to reset zoom.':'Click and drag to zoom. Double-click to reset zoom.';
   const seq=++drawSeq;
   enqueue(()=>seq===drawSeq?renderPlot():undefined);
 }
@@ -1493,6 +1548,9 @@ for (const kind of Object.keys(PERIODS)) {
   $(pre+'-add').onclick=()=>addPeriod(kind);
   $(pre+'-pick').onclick=()=>setPick(activePick()===kind?null:kind);
 }
+$('point-open').onclick=openPointForm;
+$('point-add').onclick=addPoint;
+$('point-cancel').onclick=()=>hidePointForm();
 $('finalize').onclick=()=>finalize('finalized');
 function setDrawer(drawer) {
   $('workspace').dataset.drawer=drawer;
@@ -1519,7 +1577,7 @@ const TOUR_STEPS=[
   {id:'parameter-picker',area:'plot',title:'Plot parameters',text:'Add other parameters from this submission to compare them on the same time axis. Only the parameter under review is tested.'},
   {id:'unit-question',area:'review',title:'Check the unit',text:'If the failures look like a unit mistake, answer Yes and pick the correct unit. This only records the request. Finalizing the parameter sends the data manager the fix for the raw data.'},
   {id:'fails-block',area:'review',title:'Remove failing points',text:'Turn this on to remove every reading that fails a QC test. Pick Chosen parameters to limit it to some parameters, for example when only one probe is bad. The line under it shows how many points would be removed and what share of the readings that is.'},
-  {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Choose All parameters, or Chosen parameters when only some probes were affected. Mark a period as good works the same way.'},
+  {id:'period-block',area:'review',title:'Remove or keep a period',text:'Remove a period opens Start cutting and End cutting. Type the times, or click Select period on plot and drag across the plot to fill them in. Choose All parameters, or Chosen parameters when only some probes were affected. Mark a period as good works the same way, and Mark a point as good keeps one flagged point you click on the plot.'},
   {id:'related-block',area:'review',title:'Removed from other submissions',text:'Periods you removed from other sensors at this estuary over the same dates. Remove here too applies one to this submission.'},
   {id:'removed-block',area:'review',title:'Removed periods',text:'Every removed period is listed here, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings the period back.'},
   {id:'notes-field',area:'review',title:'Notes',text:'Notes save as you type.'},
