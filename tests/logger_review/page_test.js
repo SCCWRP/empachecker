@@ -4,7 +4,7 @@ const { boot, sleep, html, assert } = require('./page_harness');
 const dir = process.argv[2];
 const payload = id => JSON.parse(fs.readFileSync(path.join(dir, 'payload_' + id + '.json'), 'utf8'));
 const IDS = ['1770678690', '1770672364', '1729879198'];
-const DIRECTORY = id => ({ submissionId: id, estuaryName: 'Bolsa Chica', siteId: 'S1', station: 2, sensorType: 'troll', years: [2024], parameters: [{ key: 'depth', label: 'Depth', finalized: true }, { key: 'ph', label: 'pH', finalized: false }], parameterCount: 2, finalizedCount: 1, status: 'in_progress', statusLabel: 'In progress', lastEdited: '2026-12-01T10:00:00+00:00' });
+const DIRECTORY = id => ({ submissionId: id, estuaryName: 'Bolsa Chica', siteId: 'S1', station: 2, sensorType: 'troll', years: [2024], parameter: 'depth', parameterLabel: 'Depth', parameterOrder: 0, status: 'in_progress', statusLabel: 'In progress', lastEdited: '2026-12-01T10:00:00+00:00' });
 const emptyReview = { exists: false, status: 'draft', notes: '', removeFails: false, removedPeriods: [], keptPeriods: [], reviewedParameters: [], thresholds: null };
 const FIRST_KEYS = Object.keys(payload('1770678690').series);
 // the default review of the fake server has every parameter of the first submission reviewed
@@ -89,7 +89,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
 
   // The plot loader disables every control except Sign out and Instructions, then restores each one exactly.
   {
-    const STATIC = ['parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
+    const STATIC = ['parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','notes','finalize-parameter','finalize'];
     const st = { statuses: {}, labels: {} };
     const hold = {};
     const routes = makeRoutes(st);
@@ -128,7 +128,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(a.ids.notes.disabled, false);
 
     // restore is exact for a control that was not rebuilt: load again with the same submission data cached, disable one, run a gated reload through setLoading
-    a.ids['remove-open'].disabled = true; a.ids.parameter.disabled = false; a.ids.finalize.disabled = true;
+    a.ids['remove-open'].disabled = true; a.ids.finalize.disabled = true;
     const snap = STATIC.map(id => [id, a.ids[id].disabled]), snapDyn = dyn().map(c => [c, c.disabled]);
     a.get("setLoading(true,'Loading submission 1')");
     for (const id of STATIC) assert.equal(a.ids[id].disabled, true);
@@ -189,36 +189,37 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // Directory: columns, default sort, status tiles, sorting, row click, back
   {
     const MIX = [
-      { submissionId: '1770678690', estuaryName: 'Pajaro River', years: [2025, 2026], station: 2, sensorType: 'troll', status: 'finalized', statusLabel: 'Finalized', finalizedCount: 2, parameterCount: 2 },
-      { submissionId: '1770672364', estuaryName: 'Pajaro River', years: [2024], station: 1, sensorType: 'ctd', status: 'not_started', statusLabel: 'Not started', finalizedCount: 0, parameterCount: 2, lastEdited: null },
-      { submissionId: '1729879198', estuaryName: 'Carmel River', years: [2024], station: 3, sensorType: 'troll', status: 'rejected', statusLabel: 'Rejected', finalizedCount: 0, parameterCount: 2 },
-      { submissionId: '1729879100', estuaryName: 'Carmel River', years: [2024], station: 3, sensorType: 'troll', status: 'in_progress', statusLabel: 'In progress' }];
+      { submissionId: '1770678690', parameter: 'depth', parameterLabel: 'Depth', parameterOrder: 1, estuaryName: 'Pajaro River', years: [2025, 2026], station: 2, sensorType: 'troll', status: 'finalized', statusLabel: 'Finalized' },
+      { submissionId: '1770678690', parameter: 'h2otemp', parameterLabel: 'Temperature', parameterOrder: 0, estuaryName: 'Pajaro River', years: [2025, 2026], station: 2, sensorType: 'troll', status: 'in_progress', statusLabel: 'In progress' },
+      { submissionId: '1770672364', parameter: 'depth', parameterLabel: 'Depth', parameterOrder: 0, estuaryName: 'Pajaro River', years: [2024], station: 1, sensorType: 'ctd', status: 'not_started', statusLabel: 'Not started', lastEdited: null },
+      { submissionId: '1729879198', parameter: 'depth', parameterLabel: 'Depth', parameterOrder: 0, estuaryName: 'Carmel River', years: [2024], station: 3, sensorType: 'troll', status: 'rejected', statusLabel: 'Rejected' },
+      { submissionId: '1729879100', parameter: 'depth', parameterLabel: 'Depth', parameterOrder: 0, estuaryName: 'Carmel River', years: [2024], station: 3, sensorType: 'troll', status: 'in_progress', statusLabel: 'In progress' }];
     const d = boot(makeRoutes({ items: MIX })); await sleep(50);
     const ids = () => d.ids['dir-body'].children.map(r => r.dataset.id);
+    const rowKeys = () => d.ids['dir-body'].children.map(r => r.dataset.id + '/' + r.dataset.parameter);
     const heads = () => d.ids['dir-head-row'].children.map(th => th.children[0].textContent);
-    assert.deepEqual(heads(), ['Estuary', 'Year', 'Submission ID', 'Station', 'Sensor', 'Parameters', 'Progress', 'Status', 'Last edited', 'Action']);
+    assert.deepEqual(heads(), ['Estuary', 'Year', 'Submission ID', 'Parameter', 'Station', 'Sensor', 'Status', 'Last edited', 'Action']);
     assert(!/status-filter|clear filters|id="dir-filter/i.test(html), 'no filter card');
-    // default sort: estuary, then year, then submission id
-    assert.deepEqual(ids(), ['1729879100', '1729879198', '1770672364', '1770678690']);
+    // default sort: estuary, then year, then submission id, then the review's parameter order (one row per parameter)
+    assert.deepEqual(rowKeys(), ['1729879100/depth', '1729879198/depth', '1770672364/depth', '1770678690/h2otemp', '1770678690/depth']);
     const cells = r => r.children.map(td => td.textContent);
-    const first = d.ids['dir-body'].children[3];
-    assert.deepEqual([cells(first)[0], cells(first)[1], cells(first)[2], cells(first)[3], cells(first)[4]], ['Pajaro River', '2025, 2026', '1770678690', '2', 'troll']);
-    assert.equal(first.children[7].children[0].textContent, 'Finalized'); assert.equal(first.children[6].children[0].children[1].textContent, '2 of 2 finalized');
-    // chips: green with a dot when finalized, grey otherwise
-    const chips = d.ids['dir-body'].children[0].children[5].children[0].children;
-    assert.deepEqual(chips.map(c => [c.textContent, c.className]), [['Depth', 'chip done'], ['pH', 'chip']]);
+    const first = d.ids['dir-body'].children[4];
+    assert.deepEqual(cells(first).slice(0, 6), ['Pajaro River', '2025, 2026', '1770678690', 'Depth', '2', 'troll']);
+    assert.equal(first.children[6].children[0].textContent, 'Finalized'); assert.equal(first.children[6].children[0].className, 'pill finalized');
+    assert.equal(d.ids['dir-body'].children[3].children[6].children[0].textContent, 'In progress');
+    assert(!html.includes('class="chip') && !html.includes('progress-bar'), 'no chips or progress bar');
     // tiles show counts, All is highlighted by default, and a click filters the table
     const tile = k => d.ids['dir-tiles'].children.find(t => t.dataset.status === k);
     assert.deepEqual(d.ids['dir-tiles'].children.map(t => [t.dataset.status, t.children[0].textContent, t.attrs['aria-pressed']]),
-      [['all', '4', 'true'], ['not_started', '1', 'false'], ['in_progress', '1', 'false'], ['finalized', '1', 'false'], ['rejected', '1', 'false']]);
+      [['all', '5', 'true'], ['not_started', '1', 'false'], ['in_progress', '2', 'false'], ['finalized', '1', 'false'], ['rejected', '1', 'false']]);
     tile('rejected').onclick();
     assert.deepEqual(ids(), ['1729879198']); assert.equal(tile('rejected').attrs['aria-pressed'], 'true'); assert.equal(tile('all').attrs['aria-pressed'], 'false');
     tile('not_started').onclick(); assert.deepEqual(ids(), ['1770672364']);
-    tile('all').onclick(); assert.equal(ids().length, 4);
+    tile('all').onclick(); assert.equal(ids().length, 5);
     // sortable headers: click sorts ascending, again descending
     const head = k => d.ids['dir-head-row'].children.find(th => th.children[0].dataset.column === k);
-    head('id').children[0].onclick(); assert.deepEqual(ids(), ['1729879100', '1729879198', '1770672364', '1770678690']);
-    head('id').children[0].onclick(); assert.deepEqual(ids(), ['1770678690', '1770672364', '1729879198', '1729879100']);
+    head('id').children[0].onclick(); assert.deepEqual(ids(), ['1729879100', '1729879198', '1770672364', '1770678690', '1770678690']);
+    head('id').children[0].onclick(); assert.deepEqual(ids(), ['1770678690', '1770678690', '1770672364', '1729879198', '1729879100']);
     assert.equal(head('id').attrs['aria-sort'], 'descending');
     head('status').children[0].onclick(); assert.deepEqual(ids().slice(0, 1), ['1770672364']);
     // the row itself is not clickable; only its Start review button opens the review
@@ -226,22 +227,22 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert(!tr0.onclick && !tr0.onkeydown && tr0.tabIndex === undefined, 'row has no click or key handler');
     assert(!/\.dir-table tbody tr[^{]*\{[^}]*cursor:pointer/.test(html) && !/\.dir-table tbody tr:hover/.test(html), 'no row hover or pointer styling');
     assert.equal(d.ids.workspace.hidden, true);
-    const btn = tr0.children[9].children[0];
+    const btn = tr0.children[8].children[0];
     assert.equal(btn.textContent, 'Start review'); assert.equal(btn.className, 'start-review');
     // clicking Start review opens that submission in the review view and puts it in the URL
     btn.onclick(); await sleep(50);
     assert.equal(d.ids.directory.hidden, true); assert.equal(d.ids.workspace.hidden, false);
-    assert.equal(d.get('loadedSubmission'), '1770672364'); assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364']);
+    assert.equal(d.get('loadedSubmission'), '1770672364'); assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364&parameter=depth']);
     assert(d.calls.some(c => c.url.endsWith('/submissions/1770672364')));
-    // there are no Estuary, Year or Submission ID dropdowns any more, and Parameter stays
+    // there are no Estuary, Year, Submission ID or Parameter dropdowns any more
     for (const id of ['site', 'year', 'site-year-row', 'submission-field']) assert(!(id in d.ids), id + ' removed');
-    assert.equal(d.ids.submission.tagName, 'INPUT'); assert('parameter' in d.ids);
+    assert.equal(d.ids.submission.tagName, 'INPUT'); assert.equal(d.ids.parameter.tagName, 'INPUT');
     // Back to submissions returns to the directory and reloads it
     const loads = d.calls.filter(c => c.url.endsWith('/my-submissions')).length;
     await d.ids['back-to-directory'].onclick(); await sleep(30);
     assert.equal(d.ids.directory.hidden, false); assert.equal(d.ids.workspace.hidden, true); assert.equal(d.get('loadedSubmission'), null);
     assert.equal(d.calls.filter(c => c.url.endsWith('/my-submissions')).length, loads + 1);
-    assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364', '/logger-review']);
+    assert.deepEqual(d.pushes, ['/logger-review?submission=1770672364&parameter=depth', '/logger-review']);
     // a refresh on ?submission=<id> opens the review view directly
     const r = boot(makeRoutes({}), { search: '?submission=1770678690' }); await sleep(50);
     assert.equal(r.ids.workspace.hidden, false); assert.equal(r.ids.directory.hidden, true); assert.equal(r.get('loadedSubmission'), '1770678690');
@@ -253,18 +254,13 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const fpBtn = () => app.ids['finalize-parameter'];
   const hintOf = n => 'Finalize each parameter first: ' + n.join(', ') + '.';
   const wrap = () => app.ids['finalize-wrap'];
-  const pick = key => { app.ids.parameter.value = key; app.ids.parameter.onchange(); };
-  const optTexts = () => app.ids.parameter.options.map(o => o.text);
-  const optStates = () => app.ids.parameter.options.map(o => { assert(/\bis-(done|pending)\b/.test(o.className)); return o.className.includes('is-done'); });
-  const panel = () => app.ids.parameter.children[1];
-  const trig = () => app.ids.parameter.children[0];
+  const pick = key => { app.selp(key); };
+  const optTexts = () => app.get("seriesNames('1770678690').map(x=>x[1])");
+  const heading = () => app.ids['parameter-heading'].textContent;
   const names = app.get("Object.values(D.submissions['1770678690'].series).map(s=>s.title)");
-  assert.equal(app.ids.parameter.tagName, 'DIV'); assert.equal(typeof app.ids.parameter.add, 'function');
-  assert.deepEqual(app.ids.parameter.options.map(o => o.value), FIRST_KEYS);
+  assert.equal(app.ids.parameter.tagName, 'INPUT'); assert(!/<select id="parameter"|class="dd"/.test(html), 'no Parameter dropdown');
   assert.deepEqual(optTexts(), names);
-  assert.deepEqual(optStates(), names.map(() => false)); assert(app.ids.parameter.options.every(o => o.className === 'is-pending' && o.ariaLabel.endsWith(', not finalized')));
-  assert(trig().className.includes('is-pending') && !trig().className.includes('is-done'));
-  assert.equal(trig().attrs['aria-label'], names[0] + ', not finalized');
+  assert.equal(heading(), names[0], 'the parameter under review is a heading, not a control');
   assert.equal(app.ids.parameter.value, FIRST_KEYS[0]);
   assert(!html.includes('id="reviewed"') && !/>Reviewed</.test(html), 'no Reviewed checkbox');
   assert(/<button id="finalize-parameter" type="button" hidden>Finalize parameter<\/button>/.test(html));
@@ -293,9 +289,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     fpBtn().onclick(); await sleep(20);
     assert.equal(app.ids.parameter.value, key, 'selection survives the label update');
     assert.equal(fpBtn().textContent, 'Reopen ' + names[i]);
-    assert.deepEqual(optTexts(), names);
-    assert.deepEqual(optStates(), names.map((n, j) => j <= i));
-    assert.equal(trig().className.includes('is-done'), true, 'trigger is green for the finalized selection');
+    assert.equal(heading(), names[i]);
     const left = names.slice(i + 1);
     assert.equal(app.ids.finalize.disabled, left.length > 0);
     assert(!app.ids['review-message'].textContent.includes('Finalize each parameter first'), 'the hint is never in the message line');
@@ -310,28 +304,24 @@ const ok = (name) => { passed++; console.log('ok', name); };
   // Undo removes the key and saves, sends no unit-change request, and never touches the submission decision
   const putsBefore = puts(app).length, callsBefore = app.calls.length;
   pick(FIRST_KEYS[0]); assert.equal(fpBtn().textContent, 'Reopen ' + names[0]); assert.equal(fpBtn().attrs['aria-label'], undefined);
-  assert.equal(panel().children[0].attrs['aria-label'], names[0] + ', finalized');
+  assert.equal(heading(), names[0]);
   fpBtn().onclick(); await sleep(20);
   assert(!app.calls.slice(callsBefore).some(c => /unit-change/.test(c.url)), 'Undo sends no unit-change request');
   assert.equal(puts(app).length, putsBefore + 1); assert(!('status' in puts(app).at(-1).body) || puts(app).at(-1).body.status === 'draft');
-  assert(panel().children[0].className.includes('is-pending') && trig().className.includes('is-pending'), 'back to yellow');
   assert.equal(fpBtn().attrs['aria-label'], undefined);
   assert.deepEqual(puts(app).at(-1).body.reviewedParameters, FIRST_KEYS.slice(1));
   assert.equal(fpBtn().textContent, 'Finalize ' + names[0]);
-  assert.equal(optTexts()[0], names[0]);
-  assert(!optTexts().some(t => t.includes('\u2713')), 'no check mark suffix');
   assert.equal(app.ids.finalize.disabled, true);
   assert.equal(wrap().title, hintOf([names[0]]));
   assert.equal(lineText(app), 'Next parameter to review: ' + names[0]); assert(!lineText(app).includes('Draft saved'));
   // reopening the submission restores the saved state
   state = { review: { ...emptyReview, exists: true, reviewedParameters: FIRST_KEYS.slice(0, 1) } }; app = await bootOpen(makeRoutes(state));
-  assert.deepEqual(optTexts(), names);
-  assert.deepEqual(optStates(), names.map((n, j) => j === 0));
-  assert(trig().className.includes('is-done'));
+  assert.equal(heading(), names[1], 'opens on the first parameter that is not finalized');
+  pick(FIRST_KEYS[0]);
   assert.equal(fpBtn().textContent, 'Reopen ' + names[0]);
   assert.equal(wrap().title, hintOf(names.slice(1)));
   pick(FIRST_KEYS[1]); assert.equal(fpBtn().textContent, 'Finalize ' + names[1]);
-  assert(trig().className.includes('is-pending'), 'trigger follows the selected parameter');
+  assert.equal(heading(), names[1], 'heading follows the selected parameter');
   assert.equal(app.ids.finalize.disabled, true);
   ok('Finalize/Reopen buttons named after the parameter (in the Review panel), select and hover text gate Finalize whole submission, save with the draft and restore');
 
@@ -429,7 +419,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(/^Submission finalized\. /.test(app.ids['review-message'].textContent));
   assert.equal(app.ids.finalize.disabled, false);
   assert.equal(app.ids['finalize-parameter'].hidden, false); assert.equal(app.ids['finalize-parameter'].textContent, 'Reopen ' + rn[0]);
-  app.ids.parameter.value = FIRST_KEYS[1]; app.ids.parameter.onchange();
+  app.selp(FIRST_KEYS[1]);
   assert.equal(app.ids['finalize-parameter'].textContent, 'Reopen ' + rn[1], 'the button follows the selected parameter');
   app.ids['finalize-parameter'].onclick(); await sleep(20);
   assert.equal(puts(app).length, 1);
@@ -457,9 +447,12 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const nm = a.get("Object.values(D.submissions['1770678690'].series).map(s=>s.title)");
     assert(nm.length >= 3);
     const box = () => a.ids['review-message'], line = () => lineText(a);
-    const pk = key => { a.ids.parameter.value = key; a.ids.parameter.onchange(); };
+    const pk = key => { a.selp(key); };
     const save = async text => { a.ids.notes.value = text; a.ids.notes.oninput(); await sleep(750); };
-    assert.equal(line(), 'Next parameter to review: ' + nm[1], 'on open');
+    assert.equal(a.get('reviewedKey()'), FIRST_KEYS[1], 'opens on the first parameter that is not finalized');
+    assert.equal(line(), 'Next parameter to review: ' + nm[2], 'on open, next after the selected one');
+    pk(FIRST_KEYS[0]);
+    assert.equal(line(), 'Next parameter to review: ' + nm[1]);
     await save('x');
     assert.equal(puts(a).length, 1);
     assert.equal(line(), 'Next parameter to review: ' + nm[1]);
@@ -474,7 +467,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     assert.equal(link.tagName, 'BUTTON'); assert(link.className.includes('text-button'));
     link.onclick();
     assert.equal(a.ids.parameter.value, FIRST_KEYS[2]); assert.equal(a.get('reviewedKey()'), FIRST_KEYS[2]);
-    assert.equal(a.ids.parameter.children[0].textContent, nm[2]);
+    assert.equal(a.ids['parameter-heading'].textContent, nm[2]);
     assert.equal(line(), 'Next parameter to review: ' + nm[1], 'line follows the new selection');
     // Finalize updates it at once, errors override it, the next good save restores it
     a.ids['finalize-parameter'].onclick(); await sleep(20);
@@ -561,7 +554,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
   const vis = () => [...new Set(markers().filter(t => t.visible).map(t => t.uid.split('|').slice(0,-2).join('|')))];
   const legend = () => [...new Set(markers().filter(t => t.showlegend).map(t => t.uid.split('|').slice(0,-2).join('|')))];
   assert.deepEqual(vis(), [k0]);
-  assert.equal(app.get('Object.keys(reviewChoice).length'), 0);
+  assert.deepEqual(app.get('Object.values(reviewChoice)'), [k0], 'the starting parameter is remembered for the open submission');
   // an overlay is plotted with its own line but has no test markers
   toggle(k1);
   assert.deepEqual(plotted(), [k0, k1]);
@@ -682,7 +675,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const odd = JSON.parse(JSON.stringify(payload('1770678690')));
     Object.values(odd.series).forEach(s => { s.unit_choices = ['dbar']; });
     const oddApp = await bootOpen((m, u, b) => (m === 'GET' && /submissions\/\d+$/.test(u)) ? { status: 200, json: { submission: odd, review: reviewedReview } } : makeRoutes({})(m, u, b));
-    oddApp.ids.parameter.value = oddApp.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]"); oddApp.ids.parameter.onchange();
+    oddApp.selp(oddApp.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]"));
     assert.deepEqual(oddApp.ids['unit-select'].options.map(o => o.value), ['dbar', 'cmH2O']);
     assert.equal(oddApp.ids['unit-no'].checked, true);
   }
@@ -693,7 +686,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     const setup = async (review = emptyReview) => {
       const a = await bootOpen(makeRoutes({ review }));
       const kp = a.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]");
-      a.ids.parameter.value = kp; a.ids.parameter.onchange();
+      a.selp(kp);
       return { a, kp };
     };
     const chooseUnit = (a, unit) => { a.ids['unit-yes'].checked = true; a.ids['unit-yes'].onchange(); a.ids['unit-select'].value = unit; a.ids['unit-select'].onchange(); };
@@ -726,7 +719,7 @@ const ok = (name) => { passed++; console.log('ok', name); };
     // a failed request shows the server message as an error
     const failing = boot(makeRoutes({ review: emptyReview, unitError: { status: 502, json: { error: { message: 'The unit change request could not be emailed. Try again.' } } } }), { search: '?submission=1770678690' }); await sleep(50);
     const fk = failing.get("Object.entries(currentSubmission().series).find(([,s])=>s.parameter==='pressure')[0]");
-    failing.ids.parameter.value = fk; failing.ids.parameter.onchange();
+    failing.selp(fk);
     chooseUnit(failing, 'kPa'); failing.ids['finalize-parameter'].onclick(); await sleep(100);
     assert.equal(failing.ids['app-message'].textContent, 'The unit change request could not be emailed. Try again.');
     assert.equal(failing.ids['app-message'].classes.has('error'), true);
@@ -793,10 +786,12 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert.equal(app.ids.parameter.value, Object.keys(payload(IDS[1]).series)[0]);
   assert.equal(plotted().length, 1);
   await choose(app, IDS[0]); await sleep(20);
+  assert.equal(app.ids.parameter.value, k0, 'no parameter in the call: the first parameter that is not finalized, else the first');
+  await app.get("openSubmission('" + IDS[0] + "',true,D.submissions['" + IDS[0] + "'].series['" + k1 + "'].parameter)"); await sleep(20);
   assert.equal(app.ids.parameter.value, k1); assert.deepEqual(plotted(), [k0, k1]);
   // remember per submission, nothing sent to the backend
   assert(!app.calls.some(c => /reviewChoice|selections|testChoice/.test(JSON.stringify(c.body || {}))));
-  ok('Parameter select drives tests, thresholds and unit; plot picker adds overlays');
+  ok('the parameter under review drives tests, thresholds and unit; plot picker adds overlays');
   // Review Panel top: switch, two period buttons, lists
   assert(!/id="remove-period"[^>]*type="checkbox"|id="keep-open"[^>]*type="checkbox"/.test(html));
   assert(/<input id="remove-fails" class="switch" type="checkbox" role="switch">/.test(html));
@@ -1030,56 +1025,44 @@ const ok = (name) => { passed++; console.log('ok', name); };
   assert(!app.calls.some(c => c.url.includes('unit-review')), 'the page never calls the unit review API');
   ok('page opens on the directory, no tabs');
 
-  // Custom single-select dropdown used by the Parameter control.
+  // No Parameter dropdown: the parameter is chosen in the directory table and shown as a heading.
   {
-    const DD = ['parameter'];
     const d = await bootOpen(makeRoutes({}));
-    const key = (el, k) => { const ev = { key: k, defaultPrevented: false, stopped: false, preventDefault() { this.defaultPrevented = true; }, stopPropagation() { this.stopped = true; } }; el.children[0].onkeydown(ev); return ev; };
-    for (const id of DD) {
-      const host = d.ids[id], [trigger, panel] = host.children;
-      assert.equal(trigger.tagName, 'BUTTON'); assert.equal(trigger.attrs['aria-haspopup'], 'listbox'); assert.equal(trigger.attrs['aria-expanded'], 'false');
-      assert.equal(panel.attrs.role, 'listbox'); assert.equal(panel.hidden, true); assert.equal(trigger.textContent, host.options[host.selectedIndex].text);
-      assert(panel.parent === host && trigger.parent === host, 'panel is a child of the same wrapper as the trigger');
-      assert.equal(panel.children.length, host.options.length); assert(panel.children.every(o => o.attrs.role === 'option'));
-    }
-    assert(/\.dd \{ position:relative/.test(html) && /\.dd-panel \{ position:absolute; z-index:35; left:0; min-width:100%; top:calc\(100% \+ 2px\); max-height:240px; overflow-y:auto/.test(html), 'panel sits under the trigger inside a positioned wrapper');
-    assert(!/<select id="parameter"/.test(html), 'left panel has no native selects');
-    // click opens under the trigger, shows the selected option, click on an option selects it and fires the change handler
-    const yr = d.ids.parameter, [yt, yp] = yr.children; let changes = 0; const orig = yr.onchange; yr.onchange = () => { changes++; return orig(); };
-    yt.onclick(); assert.equal(yp.hidden, false); assert.equal(yt.attrs['aria-expanded'], 'true'); assert.equal(yp.classes.has('up'), false);
-    assert.equal(yp.children[yr.selectedIndex].attrs['aria-selected'], 'true'); assert.equal(yp.children.filter(o => o.attrs['aria-selected'] === 'true').length, 1);
-    const other = yr.options.findIndex(o => o.value !== yr.value && o.value); const val = yr.options[other].value;
-    await yp.children[other].onclick(); await sleep(30);
-    assert.equal(changes, 1); assert.equal(yr.value, val); assert.equal(yp.hidden, true); assert.equal(yt.attrs['aria-expanded'], 'false'); assert.equal(yt.textContent, yr.options[other].text); assert(yt.focused);
-    await yp.children[other].onclick(); assert.equal(changes, 1, 'choosing the current value does not fire change');
-    // keyboard
-    const sub = d.ids.parameter, [st, sp] = sub.children, startIdx = sub.selectedIndex; assert(sub.options.length >= 3);
-    assert.equal(key(sub, 'ArrowDown').defaultPrevented, true); assert.equal(sp.hidden, false);
-    key(sub, 'ArrowDown'); assert.equal(sp.children[startIdx + 1].classes.has('active'), true); assert.equal(st.attrs['aria-activedescendant'], sp.children[startIdx + 1].id);
-    key(sub, 'ArrowUp'); key(sub, 'ArrowUp'); assert.equal(sp.children[Math.max(0, startIdx - 1)].classes.has('active'), true);
-    key(sub, 'End'); assert.equal(sp.children[sub.options.length - 1].classes.has('active'), true); key(sub, 'ArrowDown'); assert.equal(sp.children[sub.options.length - 1].classes.has('active'), true);
-    key(sub, 'Home'); assert.equal(sp.children[0].classes.has('active'), true);
-    const wantId = sub.options[1].value; key(sub, 'ArrowDown'); key(sub, 'Enter'); await sleep(30);
-    assert.equal(sub.value, wantId); assert.equal(sp.hidden, true); assert(st.focused);
-    // Enter, Space and ArrowDown open when closed
-    for (const k of ['Enter', ' ', 'ArrowDown']) { key(sub, k); assert.equal(sp.hidden, false, k + ' opens'); key(sub, 'Tab'); assert.equal(sp.hidden, true, 'Tab closes'); }
-    // Escape closes, returns focus to the trigger and does not bubble to the page handler
-    key(sub, 'Enter'); st.focused = false; const esc = key(sub, 'Escape'); assert.equal(sp.hidden, true); assert(st.focused); assert.equal(esc.stopped, true); assert.equal(sub.value, wantId, 'Escape does not change the selection');
-    // outside click and focus close, inside click does not; opening one closes another
-    st.onclick(); d.fire('click', d.ids.notes); assert.equal(sp.hidden, true);
-    st.onclick(); d.fire('focusin', d.ids.notes); assert.equal(sp.hidden, true);
-    st.onclick(); d.fire('click', sp.children[0]); assert.equal(sp.hidden, false); d.fire('click', st); assert.equal(sp.hidden, false);
-    // flips above only when there is no room below
-    const pr = d.ids.parameter; if (!pr.children[1].hidden) pr.children[0].onclick(); pr.children[0].rect = { top: 700, bottom: 732, left: 0, right: 100 }; pr.children[0].onclick(); assert.equal(pr.children[1].classes.has('up'), true);
-    pr.children[0].onclick(); pr.children[0].rect = { top: 100, bottom: 132, left: 0, right: 100 }; pr.children[0].onclick(); assert.equal(pr.children[1].classes.has('up'), false); pr.children[0].onclick();
-    // disabled cannot open; setting disabled while open closes it
-    const par = d.ids.parameter, [pt, pp] = par.children;
-    par.disabled = true; assert.equal(pt.disabled, true); pt.onclick(); assert.equal(pp.hidden, true); key(par, 'Enter'); assert.equal(pp.hidden, true);
-    par.disabled = false; pt.onclick(); assert.equal(pp.hidden, false); par.disabled = true; assert.equal(pp.hidden, true);
-    par.disabled = false;
-    // empty list cannot open, repopulating keeps the label, the Parameter done marks show in option text
-    const empty = d.ids.parameter; empty.clear(); assert.equal(empty.value, ''); empty.children[0].onclick(); assert.equal(empty.children[1].hidden, true);
-    ok('custom dropdown: opens under its trigger, click and keyboard select, Escape, outside click, flip, disabled');
+    assert(!/<select id="parameter"|class="dd|dd-trigger|dd-panel|makeDropdown/.test(html), 'no dropdown markup, styles or code');
+    assert.equal(d.ids.parameter.tagName, 'INPUT'); assert.equal(d.ids['parameter-heading'].tagName, 'STRONG');
+    assert.equal(d.ids['parameter-heading'].textContent, d.get("seriesNames('1770678690')[0][1]"));
+    assert.equal(d.ids['parameter-field'].hidden, false);
+    ok('no Parameter dropdown; the parameter under review is a heading');
+  }
+  // Start review opens the row's parameter; the URL carries it; a bad or missing parameter falls back; Next parameter link updates the URL.
+  {
+    const SID1 = '1770678690', keys = FIRST_KEYS, titles = Object.values(payload(SID1).series).map(s => s.title), params = Object.values(payload(SID1).series).map(s => s.parameter);
+    const row = (parameter, label, order) => ({ ...DIRECTORY(SID1), parameter, parameterLabel: label, parameterOrder: order, status: 'not_started', statusLabel: 'Not started' });
+    const d = boot(makeRoutes({ items: params.map((p, i) => row(p, titles[i], i)).map(r => ({ submissionId: SID1, ...r })), review: emptyReview })); await sleep(50);
+    assert.equal(d.ids['dir-body'].children.length, params.length, 'one row per submission and parameter');
+    assert.deepEqual(d.ids['dir-body'].children.map(r => r.children[3].textContent), titles);
+    assert.deepEqual(d.ids['dir-body'].children.map(r => r.dataset.parameter), params);
+    d.ids['dir-body'].children[2].children[8].children[0].onclick(); await sleep(50);
+    assert.deepEqual(d.pushes, ['/logger-review?submission=' + SID1 + '&parameter=' + params[2]]);
+    assert.equal(d.get('reviewedKey()'), keys[2]); assert.equal(d.ids['parameter-heading'].textContent, titles[2]); assert.equal(d.ids['finalize-parameter'].textContent, 'Finalize ' + titles[2]);
+    // the Next parameter link updates the URL (no new history entry) and the heading
+    const link = d.ids['review-message'].children[0];
+    link.onclick();
+    assert.equal(d.get('reviewedKey()'), keys[0]); assert.equal(d.ids['parameter-heading'].textContent, titles[0]);
+    assert.equal(d.replaces.at(-1), '/logger-review?submission=' + SID1 + '&parameter=' + params[0]); assert.equal(d.location.search, '?submission=' + SID1 + '&parameter=' + params[0]);
+    assert.equal(d.pushes.length, 1);
+    // refresh keeps the parameter, a missing or invalid parameter opens the first one not finalized
+    const r = boot(makeRoutes({ review: emptyReview }), { search: '?submission=' + SID1 + '&parameter=' + params[1] }); await sleep(50);
+    assert.equal(r.get('reviewedKey()'), keys[1]);
+    const bad = boot(makeRoutes({ review: { ...emptyReview, exists: true, reviewedParameters: [keys[0]] } }), { search: '?submission=' + SID1 + '&parameter=nope' }); await sleep(50);
+    assert.equal(bad.get('reviewedKey()'), keys[1]); assert(bad.replaces.at(-1).endsWith('&parameter=' + params[1]), 'the URL is corrected');
+    const none = boot(makeRoutes({ review: { ...emptyReview, exists: true, reviewedParameters: keys } }), { search: '?submission=' + SID1 }); await sleep(50);
+    assert.equal(none.get('reviewedKey()'), keys[0]);
+    // Back to submissions then Start review of another row opens that row's parameter
+    await d.ids['back-to-directory'].onclick(); await sleep(30);
+    d.ids['dir-body'].children[1].children[8].children[0].onclick(); await sleep(50);
+    assert.equal(d.get('reviewedKey()'), keys[1]);
+    ok('Start review opens the row parameter, URL parameter= follows the Next link, invalid or missing parameter falls back');
   }
   // Removed from other submissions: region, Remove here too, inline confirm, clipped save, preview, loading.
   {

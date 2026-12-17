@@ -419,15 +419,23 @@ def my_submissions():
         rv = reviews.get(sid)
         status = DIRECTORY_STATUS.get(rv["status"], "in_progress") if rv else "not_started"
         done = {series_parameter(k) for k in (rv or {}).get("reviewedParameters", [])}
-        params = [{"key": p, "label": sr.TITLES.get(p, p), "finalized": status == "finalized" or p in done}
-                  for p in sp["parameters"]]
-        items.append({"submissionId": str(sid), "estuaryName": sp.get("estuaryname"), "siteId": sp.get("siteid"),
-                      "station": sp.get("station"), "sensorType": sp.get("sensortype"),
-                      "years": reading_years(sp.get("first_ts"), sp.get("last_ts")),
-                      "parameters": params, "parameterCount": len(params),
-                      "finalizedCount": sum(1 for p in params if p["finalized"]),
-                      "status": status, "statusLabel": DIRECTORY_LABEL[status], "decision": rv["status"] if rv else None,
-                      "lastEdited": rv["lastEdited"] if rv else None})
+        years = reading_years(sp.get("first_ts"), sp.get("last_ts"))
+        for order, p in enumerate(sp["parameters"]):
+            # One row per submission and parameter. The status is this reviewer's own for that parameter.
+            if status == "rejected":
+                row_status = "rejected"
+            elif status == "finalized" or p in done:
+                row_status = "finalized"
+            elif rv:
+                row_status = "in_progress"
+            else:
+                row_status = "not_started"
+            items.append({"submissionId": str(sid), "parameter": p, "parameterLabel": sr.TITLES.get(p, p),
+                          "parameterOrder": order, "estuaryName": sp.get("estuaryname"), "siteId": sp.get("siteid"),
+                          "station": sp.get("station"), "sensorType": sp.get("sensortype"), "years": years,
+                          "status": row_status, "statusLabel": DIRECTORY_LABEL[row_status],
+                          "submissionStatus": status, "decision": rv["status"] if rv else None,
+                          "lastEdited": rv["lastEdited"] if rv else None})
     return jsonify({"items": items, "total": len(items)})
 
 

@@ -14,7 +14,7 @@ function makeRoutes(state) {
   state.review = state.review || { ...baseReview };
   return (method, url, body) => {
     if (method === 'GET' && url === '/logger-review/api/my-submissions') {
-      return { status: 200, json: { total: 1, items: [{ submissionId: SID, estuaryName: 'Pajaro', siteId: 'S1', station: 1, sensorType: 'ctd', years: [2025], parameters: [], parameterCount: 0, finalizedCount: 0, status: 'in_progress', statusLabel: 'In progress', lastEdited: null }] } };
+      return { status: 200, json: { total: 1, items: [{ submissionId: SID, estuaryName: 'Pajaro', siteId: 'S1', station: 1, sensorType: 'ctd', years: [2025], parameter: 'h2otemp', parameterLabel: 'Temperature', parameterOrder: 0, status: 'in_progress', statusLabel: 'In progress', lastEdited: null }] } };
     }
     if (method === 'GET' && /related-removals$/.test(url)) return { status: 200, json: { items: state.related || [] } };
     if (method === 'GET') return { status: 200, json: { submission: payload(SID), review: state.review } };
@@ -305,7 +305,7 @@ const ok = name => { passed++; console.log('ok', name); };
     const n = puts(a).length, impact = a.get('failImpact().fails');
     a.ids['flag-fail'].checked = true; a.ids['flag-fail'].onchange(); await sleep(30);
     assert.equal(puts(a).length, n); assert.equal(a.get('failImpact().fails'), impact);
-    a.ids.parameter.value = KEYS[1]; a.ids.parameter.onchange();
+    a.selp(KEYS[1]);
     assert.equal(a.get('flagView'), 'fail', 'the choice stays when the parameter changes');
     ok('flag view filter: All flags, Failed only, Suspect only change only the markers');
   }
@@ -392,8 +392,8 @@ const ok = name => { passed++; console.log('ok', name); };
     assert(groups.length >= 4, 'unit, fails scope, remove scope, flag filter');
     // reviewer facing parameter names are titles, never raw column names
     const a = await open({ review: { ...baseReview, reviewedParameters: [] } });
-    const texts = a.ids.parameter.options.map(o => o.text);
-    assert.deepEqual(texts, ['Temperature', 'Conductivity (specific)', 'Pressure']);
+    assert.equal(a.ids['parameter-heading'].textContent, 'Temperature');
+    assert.deepEqual(a.get('seriesNames(loadedSubmission).map(x=>x[1])'), ['Temperature', 'Conductivity (specific)', 'Pressure']);
     assert.equal(a.ids['finalize-parameter'].textContent, 'Finalize Temperature');
     assert(/^Next parameter to review: /.test(a.ids['review-message'].textContent) && !/raw_/.test(a.ids['review-message'].textContent));
     assert(!a.get('Object.values(D.submissions[loadedSubmission].series).some(s=>seriesNames(loadedSubmission).some(([,n])=>/raw_/.test(n)))'));

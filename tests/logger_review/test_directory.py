@@ -18,46 +18,63 @@ def fresh_cache():
     lr._dir_cache.clear()
 
 
+def rows(c):
+    return c.get(URL).get_json()["items"]
+
+
 def items(c, **kw):
-    return {i["submissionId"]: i for i in c.get(URL).get_json()["items"]}
+    """The first parameter row of every submission, by submission id."""
+    out = {}
+    for i in rows(c):
+        out.setdefault(i["submissionId"], i)
+    return out
+
+
+def by_param(c, sid):
+    return {i["parameter"]: i for i in rows(c) if i["submissionId"] == str(sid)}
 
 
 def test_requires_sign_in(store):
     assert make(store, who=None).get(URL).status_code == 401
 
 
-def test_rows_carry_what_the_table_needs(store):
+def test_one_row_per_submission_and_parameter(store):
     j = make(store).get(URL).get_json()
-    assert j["total"] == 3 and [i["submissionId"] for i in j["items"]] == [str(SID), str(OTHER), "1729879198"]
-    one = items(make(store))[str(SID)]
-    assert one["estuaryName"] == "Pajaro River" and one["siteId"] == "CC-PAJ" and one["sensorType"] == "CTD"
-    assert one["years"] == [2025] and one["station"] is not None
-    assert one["status"] == "not_started" and one["statusLabel"] == "Not started" and one["lastEdited"] is None
-    assert one["parameterCount"] == len(one["parameters"]) > 0 and one["finalizedCount"] == 0
-    assert all(p["key"] and p["label"] == sr.TITLES[p["key"]] and "raw_" not in p["label"] and p["finalized"] is False for p in one["parameters"])
+    assert j["total"] == len(j["items"])
+    one = by_param(make(store), SID)
+    assert len(one) > 1 and len(j["items"]) == sum(len(by_param(make(store), s)) for s in (SID, OTHER, 1729879198))
+    row = next(iter(one.values()))
+    assert row["estuaryName"] == "Pajaro River" and row["siteId"] == "CC-PAJ" and row["sensorType"] == "CTD"
+    assert row["years"] == [2025] and row["station"] is not None
+    assert row["status"] == "not_started" and row["statusLabel"] == "Not started" and row["lastEdited"] is None
+    assert "parameters" not in row and "finalizedCount" not in row and "parameterCount" not in row
+    for k, r in one.items():
+        assert r["parameter"] == k and r["parameterLabel"] == sr.TITLES[k] and "raw_" not in r["parameterLabel"]
+    assert [r["parameterOrder"] for r in one.values()] == list(range(len(one)))
+    assert [r["submissionId"] for r in j["items"]][0] == str(SID)
 
 
 def test_parameters_are_the_raw_columns_with_a_real_reading(store, raw):
     for r in raw[SID]:
         r["raw_orp"] = -88
         r["raw_ph"] = None
-    first = items(make(store))[str(SID)]
-    names = [p["key"] for p in first["parameters"]]
+    names = list(by_param(make(store), SID))
     assert "orp" not in names and "ph" not in names and "h2otemp" in names
 
 
-def test_status_and_progress_follow_the_reviewers_own_rows(store):
+def test_row_status_follows_the_reviewers_own_parameters(store):
     a = make(store, who=A)
     keys = series_keys(a)
+    first = lr.series_parameter(keys[0])
     a.put(f"/logger-review/api/submissions/{SID}/review", json=draft(reviewedParameters=keys[:1]))
-    row = items(a)[str(SID)]
-    assert row["status"] == "in_progress" and row["statusLabel"] == "In progress" and row["lastEdited"]
-    assert row["finalizedCount"] == 1
-    assert [p["key"] for p in row["parameters"] if p["finalized"]] == [lr.series_parameter(keys[0])]
+    got = by_param(a, SID)
+    assert got[first]["status"] == "finalized" and got[first]["statusLabel"] == "Finalized"
+    others = [r for k, r in got.items() if k != first]
+    assert others and all(r["status"] == "in_progress" and r["statusLabel"] == "In progress" and r["lastEdited"] for r in others)
+    assert all(r["status"] == "not_started" for r in by_param(a, OTHER).values())
     ready(a)
     decide(a, "finalized")
-    row = items(a)[str(SID)]
-    assert row["status"] == "finalized" and row["finalizedCount"] == row["parameterCount"]
+    assert {r["status"] for r in by_param(a, SID).values()} == {"finalized"}
 
 
 def test_reviewers_never_see_each_others_status(store):
@@ -67,13 +84,13 @@ def test_reviewers_never_see_each_others_status(store):
     b.put(f"/logger-review/api/submissions/{OTHER}/review", json=draft())
     assert items(a)[str(SID)]["status"] == "finalized" and items(a)[str(OTHER)]["status"] == "not_started"
     assert items(b)[str(SID)]["status"] == "not_started" and items(b)[str(OTHER)]["status"] == "in_progress"
-    assert items(b)[str(SID)]["finalizedCount"] == 0 and items(b)[str(SID)]["lastEdited"] is None
+    assert {r["status"] for r in by_param(b, SID).values()} == {"not_started"} and items(b)[str(SID)]["lastEdited"] is None
 
 
 def test_rejected_and_other_decisions_map_to_four_statuses(store):
     a = make(store, who=A)
     assert a.post(f"/logger-review/api/submissions/{SID}/decision", json={"decision": "rejected", "note": "bad"}).status_code == 200
-    assert items(a)[str(SID)]["status"] == "rejected" and items(a)[str(SID)]["statusLabel"] == "Rejected"
+    assert {r["status"] for r in by_param(a, SID).values()} == {"rejected"} and items(a)[str(SID)]["statusLabel"] == "Rejected"
     store.reviews[(OTHER, A)] = {**store.reviews[(SID, A)], "status": "needs_another_qa"}
     row = items(a)[str(OTHER)]
     assert row["status"] == "in_progress" and row["decision"] == "needs_another_qa"
@@ -82,7 +99,7 @@ def test_rejected_and_other_decisions_map_to_four_statuses(store):
 
 def test_only_open_submissions_are_listed(store):
     c = limited(store, [SID])
-    assert [i["submissionId"] for i in c.get(URL).get_json()["items"]] == [str(SID)]
+    assert {i["submissionId"] for i in c.get(URL).get_json()["items"]} == {str(SID)}
 
 
 def test_raw_aggregate_is_cached_between_requests(store):

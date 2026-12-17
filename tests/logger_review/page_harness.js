@@ -30,7 +30,7 @@ class Element {
 // tourStorage: the only browser storage the page may use is the tour-seen flag; any other key fails.
 // tourDriver: a fake Driver.js factory exposed as window.driver.js.driver.
 function boot(routes, { storage = false, tourStorage = null, tourDriver = null, search = '' } = {}) {
-  const ids = {}, calls = [], plots = [], docListeners = {}, pushes = [], location = { search, href: '' };
+  const ids = {}, calls = [], plots = [], docListeners = {}, pushes = [], replaces = [], location = { search, href: '' };
   for (const [, tag, before, id, after] of html.matchAll(/<([a-z][\w-]*)\b([^>]*?)\bid="([^"]+)"([^>]*)>/g)) {
     assert(!ids[id], 'duplicate id ' + id);
     ids[id] = new Element(tag); ids[id].hidden = /\bhidden\b/.test(before + after);
@@ -43,7 +43,7 @@ function boot(routes, { storage = false, tourStorage = null, tourDriver = null, 
     return { ok: r.status >= 200 && r.status < 300, status: r.status, json: async () => r.json };
   };
   const ctx = vm.createContext({
-    console, location, history: { pushState: (st, t, url) => { pushes.push(url); location.search = url.includes('?') ? url.slice(url.indexOf('?')) : ''; } }, Float64Array, Uint8Array, setTimeout, clearTimeout, fetch: fetchMock,
+    console, location, history: { replaceState: (st, t, url) => { replaces.push(url); location.search = url.includes('?') ? url.slice(url.indexOf('?')) : ''; }, pushState: (st, t, url) => { pushes.push(url); location.search = url.includes('?') ? url.slice(url.indexOf('?')) : ''; } }, Float64Array, Uint8Array, setTimeout, clearTimeout, fetch: fetchMock,
     Option: function (text, value) { this.text = text; this.value = value; },
     window: { innerHeight: 800, ...(tourDriver ? { driver: { js: { driver: tourDriver } } } : {}) },
     document: { getElementById: id => ids[id], createElement: tag => new Element(tag), addEventListener: (ev, fn) => { (docListeners[ev] ||= []).push(fn); } },
@@ -60,7 +60,7 @@ function boot(routes, { storage = false, tourStorage = null, tourDriver = null, 
     if (code.trim()) vm.runInContext(code, ctx);
   }
   const fire = (ev, target, extra = {}) => (docListeners[ev] || []).forEach(fn => fn({ target, ...extra }));
-  return { ids, calls, ctx, fire, pushes, location, get: code => vm.runInContext(code, ctx) };
+  return { ids, calls, ctx, fire, pushes, replaces, location, selp: key => vm.runInContext('selectParameter(' + JSON.stringify(key) + ')', ctx), get: code => vm.runInContext(code, ctx) };
 }
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 module.exports = { boot, sleep, html, assert };

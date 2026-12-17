@@ -37,22 +37,10 @@
   @media (prefers-reduced-motion:reduce) { .loading-spinner { animation:none; } }
   .selector-label,.parameter-picker,.field-group { display:flex; flex-direction:column; gap:4px; min-width:0; }
   .parameter-picker { position:relative; }
+  .parameter-heading { font-size:1.125rem; font-weight:500; color:var(--ink); overflow-wrap:anywhere; }
   .parameter-trigger { display:block; width:100%; height:38px; min-height:38px; padding:7px 32px 7px 8px; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid var(--border); border-radius:8px; background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%235f6368' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 10px center; color:var(--ink); font:1rem "Roboto",system-ui,sans-serif; font-weight:400; box-shadow:none; }
   .parameter-trigger:hover:not(:disabled) { background-color:#fff; box-shadow:none; }
   .parameter-trigger:focus-visible { outline:none; border-color:var(--blue); box-shadow:0 0 0 3px rgba(26,115,232,.18); }
-  .dd { position:relative; min-width:0; }
-  .dd-trigger { height:clamp(34px,4.6vh,42px); min-height:34px; padding:4px 28px 4px 10px; }
-  .dd-trigger:disabled { opacity:1; color:#9aa0a6; background-color:#f8f9fa; cursor:default; }
-  .dd-panel { position:absolute; z-index:35; left:0; min-width:100%; top:calc(100% + 2px); max-height:240px; overflow-y:auto; padding:4px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 12px rgba(60,64,67,.2); }
-  .dd-panel.up { top:auto; bottom:calc(100% + 2px); }
-  .dd-option { display:block; padding:6px 8px 6px 28px; border-radius:6px; color:var(--ink); font:1rem "Roboto",system-ui,sans-serif; line-height:1.3; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; background-repeat:no-repeat; background-position:8px center; }
-  .dd-option.active { background-color:#f1f3f4; }
-  .dd-option.is-pending, .dd-trigger.is-pending { background-color:#fef7e0; }
-  .dd-option.is-done, .dd-trigger.is-done { background-color:#e6f4ea; }
-  .dd-option.is-pending:hover, .dd-option.is-pending.active { background-color:#fce8a6; }
-  .dd-option.is-done:hover, .dd-option.is-done.active { background-color:#cce8d4; }
-  .dd-option[aria-selected="true"] { color:var(--blue); background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' viewBox='0 0 12 10'%3E%3Cpath d='M1 5.2l3.3 3.3L11 1.5' fill='none' stroke='%231a73e8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
-  .controls:has(.dd-panel:not([hidden])) { overflow:visible; }
   .parameter-options { position:absolute; z-index:35; left:0; right:0; top:calc(100% + 4px); padding:6px; background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 4px 12px rgba(60,64,67,.2); }
   .parameter-option { display:flex; flex-direction:row; align-items:center; gap:8px; padding:8px; cursor:pointer; color:var(--ink); }
   .parameter-option input { width:18px; height:18px; flex:none; padding:0; accent-color:var(--blue); }
@@ -163,13 +151,6 @@
   .dir-table th[aria-sort="descending"] .sort::after { content:" \25BC"; font-size:.6rem; }
   .dir-table td { padding:10px 12px; border-top:1px solid var(--border); vertical-align:middle; }
   .dir-table td.action { text-align:right; white-space:nowrap; }
-  .chips { display:flex; flex-wrap:wrap; gap:4px; }
-  .chip { display:inline-flex; align-items:center; gap:5px; padding:2px 8px; border-radius:12px; background:#f1f3f4; color:var(--ink-light); font-size:.75rem; white-space:nowrap; }
-  .chip.done { background:#e6f4ea; color:#137333; }
-  .chip.done::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--green); }
-  .progress { display:flex; align-items:center; gap:8px; white-space:nowrap; }
-  .progress-bar { width:80px; height:6px; border-radius:3px; background:#e8eaed; overflow:hidden; }
-  .progress-fill { height:100%; background:var(--blue); }
   .pill { display:inline-block; padding:2px 10px; border-radius:12px; font-size:.75rem; font-weight:500; white-space:nowrap; background:#f1f3f4; color:var(--ink-light); }
   .pill.in_progress { background:#fef7e0; color:#b06000; }
   .pill.finalized { background:#e6f4ea; color:#137333; }
@@ -257,9 +238,9 @@
   <section id="instructions" class="card instructions" hidden aria-labelledby="instructions-title">
     <h2 id="instructions-title">Instructions</h2>
     <ul>
-      <li>Open a submission from the list, then pick the parameter to review in the Parameter dropdown. Back to submissions returns to the list. Review one parameter at a time. In the Parameter dropdown a parameter is light yellow until it is finalized and light green once it is. Click the button above Finalize whole submission in the Review Panel when you finish the parameter; it is named after the parameter under review, for example Finalize Depth, and it finalizes only that parameter. The button then reads Reopen Depth, which makes that parameter yellow again so you can change it and finalize it again. To reopen a different parameter, select it in the Parameter dropdown first. Reopening works at any time, also after the whole submission was finalized, and it only affects that parameter.</li>
+      <li>Each row of the list is one parameter of one submission. Click Start review on a row to review that parameter; the parameter under review is named at the top of the left panel. Back to submissions returns to the list, and Next parameter to review in the Review Panel jumps to the next parameter that is not finalized. Review one parameter at a time. Click the button above Finalize whole submission in the Review Panel when you finish the parameter; it is named after the parameter under review, for example Finalize Depth, and it finalizes only that parameter. The button then reads Reopen Depth, which makes that parameter not finalized again so you can change it and finalize it again. To reopen a different parameter, start its row from the list first. Reopening works at any time, also after the whole submission was finalized, and it only affects that parameter.</li>
       <li>The Plot parameters dropdown above the plot adds other parameters to the plot. The parameter under review is always plotted. Selected parameters overlap on one time plot. Each colored line has a matching independent raw-unit y axis.</li>
-      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the Parameter dropdown show or hide each test on the plot. They only change the display, not the limits or what is removed. Under the Parameter dropdown, Flags shown on the plot narrows the markers to All flags, Failed only or Suspect only, which also only changes the display.</li>
+      <li>Drag to zoom. Double-click restores the plot. All four QC tests run on the parameter under review. Circles mark suspect readings and crosses mark failed readings, colored by test. The test checkboxes under the parameter name show or hide each test on the plot. They only change the display, not the limits or what is removed. Below them, Flags shown on the plot narrows the markers to All flags, Failed only or Suspect only, which also only changes the display.</li>
       <li>In the Review Panel, answer Yes to Do you want to update the unit? to request another unit for the parameter under review. The request is emailed to the data manager when you finalize the parameter. It does not change thresholds or data. Answer No to clear the request.</li>
       <li>The Thresholds table shows the limits for the parameter under review. All test limits are editable in the table. Values use the selected unit, except SD and repeat counts where labeled. Changing a limit updates the plotted flags immediately. Reset thresholds restores the defaults from the database threshold table.</li>
       <li>To remove points, click Remove a period in the Review Panel, adjust the Start cutting and End cutting times (they start at the first and last reading and must stay within them, in the logger time shown on the plot), then click Remove selected period, or Cancel to close without removing. In the same form, choose All parameters, or Chosen parameters and tick the ones to remove, when only some probes were affected (a fouled DO probe removes only DO, a sensor out of the water removes all). Removed periods are listed in a table below, grouped as removed for all parameters and removed for selected parameters. Each row has its own note, and Restore brings a period back. Mark a period as good works the same way with Start good and End good, then Mark selected period as good. To mark a single flagged point as good instead of a range, click Mark a point as good, click the circle or cross on the plot (the test markers are shown while you choose), then click Mark this point as good: that one reading is kept for that parameter only, and Restore in the Marked as good list undoes it. Only one of these forms is open at a time, and the plot shows the chosen period while a form is open (red for removal, green for good). To pick the times on the plot instead, click Remove a period or Mark a period as good and drag across the plot while the form is open: the start and end fill in from the first and last reading inside the dragged span, and a new drag replaces the selection. Click Remove selected period, Mark selected period as good or Cancel and dragging goes back to zooming. Adjust the times in the boxes if needed. Otherwise dragging on the plot only zooms, and double-clicking the plot resets the zoom.</li>
@@ -292,7 +273,8 @@
       <button id="back-to-directory" type="button">Back to submissions</button>
       <div class="account"><span id="reviewer-email" class="account-email"></span><span class="account-actions"><button id="tour-start" class="text-button" type="button">Take the tour</button><button id="sign-out" class="text-button" type="button">Sign out</button></span></div>
       <input id="submission" type="hidden">
-      <div id="parameter-field" class="selector-label"><span id="parameter-dd-label">Parameter</span><div id="parameter" class="dd"></div></div>
+      <input id="parameter" type="hidden">
+      <div id="parameter-field" class="selector-label"><span id="parameter-label-text">Parameter</span><strong id="parameter-heading" class="parameter-heading"></strong></div>
       <div id="test-toggles" class="test-toggles" role="group" aria-label="Tests shown on the plot" hidden></div>
       <fieldset id="flag-filter" class="scope" hidden>
         <legend class="group-label">Flags shown on the plot</legend>
@@ -467,7 +449,7 @@ const currentSubmission = () => D.submissions[$('submission').value] || BLANK;
 const seriesById = id => currentSubmission().series[id];
 const seriesKey = id => $('submission').value + '|' + id;
 const seriesKeys = () => Object.keys(currentSubmission().series);
-// The series under review: the Parameter select, the first series until the reviewer picks another.
+// The series under review: the one chosen in the directory row (or by the Next parameter link), the first series when none is set.
 const reviewedKey = () => { const c=reviewChoice[$('submission').value]; return c&&seriesById(c)?c:(seriesKeys()[0]||''); };
 // Series the reviewer added to the plot besides the one under review.
 const overlayKeys = () => (selections[$('submission').value]||[]).filter(k=>k!==reviewedKey()&&seriesById(k));
@@ -529,8 +511,22 @@ function nextParameter(id) {
 }
 function selectParameter(key) {
   const id=loadedSubmission; if (!id) return;
-  $('parameter').value=key; reviewChoice[id]=key; syncReview();
+  reviewChoice[id]=key; $('parameter').value=key; replaceUrl(reviewUrl(id,key)); syncReview();
 }
+// The series key a directory row or URL names: a parameter such as "do" (or a full series key). Null when the submission has no such series.
+function seriesForParameter(id,param) {
+  const sub=D.submissions[id]; if (!sub||!param) return null;
+  if (sub.series[param]) return param;
+  return Object.keys(sub.series).find(k=>sub.series[k].parameter===param)||null;
+}
+// The parameter to open: the requested one, else the first not finalized yet, else the first.
+function startingKey(id,param) {
+  const found=seriesForParameter(id,param); if (found) return found;
+  const done=new Set(readReview(id).reviewedParameters||[]), keys=Object.keys(D.submissions[id].series);
+  return keys.find(k=>!done.has(k))||keys[0]||'';
+}
+const reviewUrl=(id,key)=>{ const s=D.submissions[id]&&D.submissions[id].series[key]; return directoryUrl()+'?submission='+encodeURIComponent(id)+(s?'&parameter='+encodeURIComponent(s.parameter):''); };
+function replaceUrl(url) { if (typeof history!=='undefined'&&history.replaceState) history.replaceState({},'',url); }
 // Shows the Review panel message. A draft shows what is left to review, with the next parameter as a link; errors and other messages take priority.
 function showReview(review) {
   renderRejectButtons();
@@ -1106,16 +1102,12 @@ function chooseUnitMode(yes) {
   if (!yes) applyUnit(seriesById(id).unit);
   renderUnit();
 }
+// The parameter under review as a heading in the left panel. Name kept for the callers that refresh it after a finalize or reopen.
 function buildParameterSelect() {
-  const id=loadedSubmission, select=$('parameter'), done=new Set(id?readReview(id).reviewedParameters||[]:[]);
-  select.clear();
-  for (const [key,name] of id?seriesNames(id):[]) {
-    const o=new Option(name,key), fin=done.has(key);
-    o.className=fin?'is-done':'is-pending'; o.ariaLabel=name+(fin?', finalized':', not finalized');
-    select.add(o);
-  }
-  if (id) select.value=reviewedKey();
-  select.disabled=!id;
+  const id=loadedSubmission, key=id?reviewedKey():'';
+  $('parameter').value=key;
+  $('parameter-heading').textContent=id&&key?parameterName(id,key):'';
+  $('parameter-field').hidden=!id||!key;
 }
 // Finalizing a parameter whose chosen unit differs from the recorded one asks the server to email the unit change SQL, once per unit.
 async function requestUnitChange(id,key,saved) {
@@ -1140,88 +1132,6 @@ function saveReviewed(key,on) {
   showReview(review);
   setReviewBusy(false);
   return saved;
-}
-const dropdowns=[];
-function makeDropdown(host) {
-  const trigger=document.createElement('button'), panel=document.createElement('div'), labelId=host.id+'-dd-label';
-  trigger.type='button'; trigger.id=host.id+'-button'; trigger.className='parameter-trigger dd-trigger';
-  trigger.setAttribute('aria-haspopup','listbox'); trigger.setAttribute('aria-expanded','false');
-  trigger.setAttribute('aria-controls',host.id+'-list'); trigger.setAttribute('aria-labelledby',labelId+' '+trigger.id);
-  panel.id=host.id+'-list'; panel.className='dd-panel'; panel.setAttribute('role','listbox'); panel.setAttribute('aria-labelledby',labelId); panel.hidden=true;
-  host.appendChild(trigger); host.appendChild(panel);
-  let options=[], selected=-1, active=-1, optionEls=[], disabled=true, isOpen=false;
-  const paint=()=>{
-    const cur=selected>=0?options[selected]:null;
-    trigger.textContent=cur?cur.text:'';
-    trigger.className='parameter-trigger dd-trigger'+(cur&&cur.className?' '+cur.className:'');
-    if (cur&&cur.ariaLabel) trigger.setAttribute('aria-label',cur.ariaLabel); else trigger.removeAttribute('aria-label');
-    optionEls.forEach((el,i)=>{ el.setAttribute('aria-selected',String(i===selected)); el.classList.toggle('active',i===active); });
-    if (active>=0&&optionEls[active]) { trigger.setAttribute('aria-activedescendant',optionEls[active].id); if (optionEls[active].scrollIntoView) optionEls[active].scrollIntoView({block:'nearest'}); }
-    else trigger.removeAttribute('aria-activedescendant');
-  };
-  const build=()=>{
-    panel.innerHTML=''; optionEls=[];
-    options.forEach((o,i)=>{
-      const el=document.createElement('div'); el.id=host.id+'-opt-'+i; el.className='dd-option'+(o.className?' '+o.className:''); el.setAttribute('role','option'); el.textContent=o.text;
-      if (o.ariaLabel) el.setAttribute('aria-label',o.ariaLabel);
-      el.onclick=()=>choose(i); panel.appendChild(el); optionEls.push(el);
-    });
-    paint();
-  };
-  const close=(focus=false)=>{
-    isOpen=false; panel.hidden=true; panel.classList.toggle('up',false); trigger.setAttribute('aria-expanded','false'); active=-1; paint();
-    if (focus) trigger.focus();
-  };
-  const open=()=>{
-    if (disabled||!options.length) return;
-    for (const d of dropdowns) if (d!==api&&d.isOpen()) d.close();
-    isOpen=true; panel.hidden=false; trigger.setAttribute('aria-expanded','true'); active=selected>=0?selected:0; paint();
-    if (typeof window!=='undefined'&&trigger.getBoundingClientRect) {
-      const r=trigger.getBoundingClientRect(), h=panel.offsetHeight||0;
-      panel.classList.toggle('up',r.bottom+h+4>window.innerHeight&&r.top>window.innerHeight-r.bottom);
-    }
-  };
-  function choose(i) {
-    const changed=i!==selected; selected=i; close(true);
-    if (changed&&host.onchange) return host.onchange();
-  }
-  trigger.onclick=()=>{ if (isOpen) close(); else open(); };
-  trigger.onkeydown=e=>{
-    const k=e.key, n=options.length;
-    if (!isOpen) {
-      if (k==='Enter'||k===' '||k==='ArrowDown'||k==='ArrowUp') { e.preventDefault(); open(); }
-      return;
-    }
-    if (k==='ArrowDown') { e.preventDefault(); active=Math.min(n-1,active+1); paint(); }
-    else if (k==='ArrowUp') { e.preventDefault(); active=Math.max(0,active-1); paint(); }
-    else if (k==='Home') { e.preventDefault(); active=0; paint(); }
-    else if (k==='End') { e.preventDefault(); active=n-1; paint(); }
-    else if (k==='Enter'||k===' ') { e.preventDefault(); if (active>=0) choose(active); else close(true); }
-    else if (k==='Escape') { e.preventDefault(); e.stopPropagation(); close(true); }
-    else if (k==='Tab') close();
-  };
-  trigger.onkeyup=e=>{ if (e.key===' ') e.preventDefault(); };
-  const api={isOpen:()=>isOpen,close,contains:node=>host.contains(node)};
-  dropdowns.push(api);
-  Object.defineProperties(host,{
-    options:{get:()=>options,configurable:true},
-    selectedIndex:{get:()=>selected,set:i=>{selected=i;paint();},configurable:true},
-    value:{get:()=>selected>=0&&options[selected]?options[selected].value:'',set:v=>{selected=options.findIndex(o=>o.value===v);paint();},configurable:true},
-    disabled:{get:()=>disabled,set:v=>{disabled=!!v;trigger.disabled=disabled;if(disabled&&isOpen)close();},configurable:true}
-  });
-  host.add=o=>{ options.push(o); if (selected<0) selected=0; build(); };
-  host.clear=()=>{ options=[]; selected=-1; if (isOpen) close(); build(); };
-  trigger.disabled=true;
-  return host;
-}
-makeDropdown($('parameter'));
-for (const event of ['click','focusin']) document.addEventListener(event,e=>{
-  for (const d of dropdowns) if (d.isOpen()&&!d.contains(e.target)) d.close();
-});
-function populate(select,items,preferred) {
-  select.clear();
-  for (const [value,label] of items) select.add(new Option(label,value));
-  if (items.some(([value])=>value===preferred)) select.value=preferred;
 }
 function closeParameterOptions(focus=false) {
   $('parameter-options').hidden=true;
@@ -1265,7 +1175,7 @@ function renderTabs() {
 }
 // The parameter under review changed: its tests, table and unit follow, other overlays stay.
 function syncReview() {
-  resetTests(); renderReviewed(); renderTestToggles(); renderUnit(); buildParameterOptions(); renderTabs(); draw();
+  buildParameterSelect(); resetTests(); renderReviewed(); renderTestToggles(); renderUnit(); buildParameterOptions(); renderTabs(); draw();
   if (loadedSubmission) showReview(readReview(loadedSubmission));
 }
 const MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -1302,11 +1212,13 @@ function showSubmission() {
   relatedAsk=null;
   loadedSubmission=D.submissions[id]?id:null;
   const review=readReview(id); $('notes').value=review.notes;
+  if (loadedSubmission) { reviewChoice[id]=startingKey(id,wantedParameter); replaceUrl(reviewUrl(id,reviewChoice[id])); }
+  wantedParameter=null;
   showReview(review);
   setReviewBusy(false);
   renderHeader(); renderRemoval(); buildParameterSelect(); syncReview();
 }
-let loadToken=0;
+let loadToken=0, wantedParameter=null;
 async function selectSubmission() {
   const id=$('submission').value, token=++loadToken;
   if (!id) { setLoading(false); showSubmission(); return; }
@@ -1342,7 +1254,7 @@ async function selectSubmission() {
 // The state of each control is recorded when loading starts and put back exactly when it ends.
 let loading=false;
 const loadingPrev=new Map();
-const LOADING_IDS=['parameter','parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','point-open','point-add','point-cancel','reject-open','reject-undo','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
+const LOADING_IDS=['parameter-toggle','unit-yes','unit-no','unit-select','remove-fails','fails-scope-all','fails-scope-some','remove-scope-all','remove-scope-some','remove-open','remove-start','remove-end','remove-add','remove-cancel','keep-open','keep-start','keep-end','keep-add','keep-cancel','point-open','point-add','point-cancel','reject-open','reject-undo','flag-all','flag-fail','flag-suspect','notes','finalize-parameter','finalize'];
 const LOADING_BOXES=['test-toggles','threshold-panel','parameter-options','period-list','keep-list','related-list','fails-scope-list','remove-scope-list'];
 function collectControls(node,out) {
   for (const child of node.children||[]) {
@@ -1372,10 +1284,9 @@ const COLUMNS=[
   ['estuary','Estuary',r=>r.estuaryName||''],
   ['year','Year',r=>(r.years&&r.years.length?r.years[0]:0)],
   ['id','Submission ID',r=>Number(r.submissionId)],
+  ['parameter','Parameter',r=>r.parameterOrder||0],
   ['station','Station',r=>(r.station==null?'':r.station)],
   ['sensor','Sensor',r=>r.sensorType||''],
-  ['parameters','Parameters',null],
-  ['progress','Progress',r=>(r.parameterCount?r.finalizedCount/r.parameterCount:0)],
   ['status','Status',r=>STATUS_ORDER[r.status]],
   ['edited','Last edited',r=>r.lastEdited||''],
   ['action','Action',null]
@@ -1384,7 +1295,7 @@ let dirStatus='all', dirSort={key:null,dir:1};
 const compareValues=(a,b)=>typeof a==='string'||typeof b==='string'?String(a).localeCompare(String(b),undefined,{numeric:true}):a-b;
 function sortedRows(rows) {
   const cols=Object.fromEntries(COLUMNS.map(c=>[c[0],c[2]]));
-  const base=(a,b)=>compareValues(cols.estuary(a),cols.estuary(b))||compareValues(cols.year(a),cols.year(b))||compareValues(cols.id(a),cols.id(b));
+  const base=(a,b)=>compareValues(cols.estuary(a),cols.estuary(b))||compareValues(cols.year(a),cols.year(b))||compareValues(cols.id(a),cols.id(b))||compareValues(cols.parameter(a),cols.parameter(b));
   const k=dirSort.key&&cols[dirSort.key];
   return rows.slice().sort((a,b)=>(k?compareValues(k(a),k(b))*dirSort.dir:0)||base(a,b));
 }
@@ -1423,28 +1334,15 @@ function renderHeadRow() {
 }
 function directoryRow(r) {
   const tr=document.createElement('tr');
-  tr.dataset.id=r.submissionId;
+  tr.dataset.id=r.submissionId; tr.dataset.parameter=r.parameter;
   const act=document.createElement('td'), start=document.createElement('button');
   act.className='action'; start.type='button'; start.className='start-review'; start.textContent='Start review';
-  start.setAttribute('aria-label','Start review of submission '+r.submissionId);
-  start.onclick=()=>openSubmission(r.submissionId);
+  start.setAttribute('aria-label','Start review of '+r.parameterLabel+', submission '+r.submissionId);
+  start.onclick=()=>openSubmission(r.submissionId,true,r.parameter);
   act.appendChild(start);
-  const chips=document.createElement('td'), box=document.createElement('div');
-  box.className='chips';
-  for (const p of r.parameters) {
-    const c=document.createElement('span'); c.className='chip'+(p.finalized?' done':''); c.textContent=p.label;
-    c.setAttribute('aria-label',p.label+(p.finalized?', finalized':', not finalized'));
-    box.appendChild(c);
-  }
-  chips.appendChild(box);
-  const prog=document.createElement('td'), wrap=document.createElement('div'), bar=document.createElement('div'), fill=document.createElement('div'), txt=document.createElement('span');
-  wrap.className='progress'; bar.className='progress-bar'; fill.className='progress-fill';
-  fill.style.width=(r.parameterCount?Math.round(100*r.finalizedCount/r.parameterCount):0)+'%';
-  txt.textContent=r.finalizedCount+' of '+r.parameterCount+' finalized';
-  bar.appendChild(fill); wrap.appendChild(bar); wrap.appendChild(txt); prog.appendChild(wrap);
   const st=document.createElement('td'), pill=document.createElement('span');
   pill.className='pill '+r.status; pill.textContent=r.statusLabel; st.appendChild(pill);
-  for (const td of [cell(r.estuaryName||''),cell((r.years||[]).join(', ')),cell(r.submissionId),cell(r.station==null?'':String(r.station)),cell(r.sensorType||''),chips,prog,st,cell(editedText(r.lastEdited)),act]) tr.appendChild(td);
+  for (const td of [cell(r.estuaryName||''),cell((r.years||[]).join(', ')),cell(r.submissionId),cell(r.parameterLabel||r.parameter||''),cell(r.station==null?'':String(r.station)),cell(r.sensorType||''),st,cell(editedText(r.lastEdited)),act]) tr.appendChild(td);
   return tr;
 }
 function renderDirectory() {
@@ -1472,11 +1370,12 @@ function showView(view) {
 }
 const directoryUrl=()=>LR_BASE+'/logger-review';
 function pushUrl(url) { if (typeof history!=='undefined'&&history.pushState) history.pushState({},'',url); }
-async function openSubmission(id,push=true) {
+async function openSubmission(id,push=true,parameter=null) {
   message('app-message','');
   $('submission').value=String(id);
+  wantedParameter=parameter||null; delete reviewChoice[String(id)];
   showView('review');
-  if (push) pushUrl(directoryUrl()+'?submission='+encodeURIComponent(id));
+  if (push) pushUrl(directoryUrl()+'?submission='+encodeURIComponent(id)+(parameter?'&parameter='+encodeURIComponent(parameter):''));
   await selectSubmission();
   maybeStartTour('review');
 }
@@ -1493,7 +1392,8 @@ async function showDirectory(push=true) {
 }
 function routeFromUrl(push) {
   const m=/[?&]submission=(\d+)/.exec(typeof location!=='undefined'&&location.search||'');
-  return m?openSubmission(m[1],false):showDirectory(false);
+  const q=/[?&]parameter=([^&#]+)/.exec(typeof location!=='undefined'&&location.search||'');
+  return m?openSubmission(m[1],false,q?decodeURIComponent(q[1]):null):showDirectory(false);
 }
 $('back-to-directory').onclick=()=>showDirectory(true);
 if (typeof window!=='undefined'&&typeof window.addEventListener==='function') window.addEventListener('popstate',()=>routeFromUrl());
@@ -1706,7 +1606,6 @@ function draw() {
   const seq=++drawSeq;
   enqueue(()=>seq===drawSeq?renderPlot():undefined);
 }
-$('parameter').onchange=()=>{reviewChoice[$('submission').value]=$('parameter').value;syncReview();};
 $('unit-yes').onchange=()=>{ if ($('unit-yes').checked) chooseUnitMode(true); };
 $('unit-no').onchange=()=>{ if ($('unit-no').checked) chooseUnitMode(false); };
 $('unit-select').onchange=()=>applyUnit($('unit-select').value);
@@ -1770,13 +1669,13 @@ const TOUR_KEY='empa.logger-review.tour.v1', DIRECTORY_TOUR_KEY='empa.logger-rev
 const DIRECTORY_TOUR_STEPS=[
   {id:null,title:'Welcome to Logger Review',text:'This is your list of logger submissions. Use Next and Back to move, or close it any time. Take the tour, at the top right, plays it again.'},
   {id:'dir-tiles',title:'Status tiles',text:'Each tile counts your submissions by status: Not started, In progress, Finalized and Rejected. Click a tile to show only those submissions, and All to show every one.'},
-  {id:'dir-table',title:'Your submissions',text:'Click a column heading to sort. Green parameter chips are finalized and grey ones are not. Click Start review at the end of a row to open that submission.'},
+  {id:'dir-table',title:'Your submissions',text:'Each row is one parameter of one submission. Click a column heading to sort. The Status column shows whether you finalized that parameter. Click Start review at the end of a row to review that parameter.'},
   {id:'directory-tour',title:'Replay the tour',text:'Click Take the tour to see this again.'}
 ];
 const TOUR_STEPS=[
   {id:null,title:'Welcome to Logger Review',text:'This short tour shows how to review a logger submission. Use Next and Back to move, or close it any time. Take the tour, at the top left, plays it again.'},
   {id:'back-to-directory',area:'controls',title:'Back to submissions',text:'Return to your list of submissions to open another one. Your changes are saved first.'},
-  {id:'parameter-field',area:'controls',title:'Parameter under review',text:'Pick the parameter to review. The QC tests, thresholds and unit question follow this parameter.'},
+  {id:'parameter-field',area:'controls',title:'Parameter under review',text:'This is the parameter you opened from the list. The QC tests, thresholds and unit question follow it. To review another parameter, use Next parameter to review in the Review Panel or go back to the list.'},
   {id:'test-toggles',area:'controls',title:'QC tests on the plot',text:'Range, Spike, Rate of change and Flatline. Circles are suspect readings and crosses are failed readings, colored by test. These toggles only show or hide the markers. They never change the limits or what is removed.'},
   {id:'flag-filter',area:'controls',title:'Failed or suspect flags',text:'Show All flags, only the failed ones, or only the suspect ones. This only changes what the plot shows.'},
   {id:'threshold-wrap',area:'controls',title:'Thresholds',text:'Edit any suspect or fail limit and the plot updates right away. Reset thresholds goes back to the defaults.'},
